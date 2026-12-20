@@ -18,10 +18,10 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
 PKG = 'drowsy_car'
-# (name, x, y): the HC-SR04s sit on the front corners aimed 45 deg forward-outward, so they
-# see the side of a car in the next lane when it is ~0.3-0.8 m AHEAD of the ego (a car exactly
-# alongside is in their blind spot). Same offsets as standalone_sim.TRAFFIC_X.
-TRAFFIC = {'left': ('traffic_left', 0.50, 0.5), 'right': ('traffic_right', 0.45, -0.5)}
+# (name, x, y): the HC-SR04s sit on the REAR corners aimed 45 deg backward-outward (side
+# mirrors), so they see a car in the next lane ~0.3-0.85 m BEHIND the ego. A car exactly
+# alongside is in their blind spot (covered by blind_spot_hold). Same as standalone_sim.TRAFFIC_X.
+TRAFFIC = {'left': ('traffic_left', -0.55, 0.5), 'right': ('traffic_right', -0.55, -0.5)}
 
 
 def spawn_traffic(context):

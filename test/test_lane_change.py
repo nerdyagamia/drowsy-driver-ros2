@@ -8,8 +8,8 @@ from drowsy_car.standalone_sim import CAR_L, LANE, World
 
 
 class PacedWorld(World):
-    """Traffic that never pulls away: it stays at its spawn offset (slightly ahead of
-    the ego, inside the 45-degree front-corner sonar beams)."""
+    """Traffic that never pulls away: it stays at its spawn offset (behind the ego,
+    inside the 45-degree rear-corner 'mirror' sonar beams)."""
     def step(self, v, w, dt):
         super().step(v, w, dt)
         for k in self.tx:
@@ -25,12 +25,15 @@ def run(left_car, right_car, seconds=40.0, dt=0.02, drowsy_at=3.0, world_cls=Wor
     logic.start()
     t = 0.0
     states = []
+    world.merge_gap = None      # traffic rear minus ego front when the lane change starts
     while t < seconds:
         sl, sr = world.sonar('left')[0], world.sonar('right')[0]
         v, w = logic.update(dt, t >= drowsy_at, (sl, 0.0), (sr, 0.0))
         world.step(v, w, dt)
         if not states or states[-1] != logic.state:
             states.append(logic.state)
+            if logic.state == 'LANE_CHANGE' and world.traffic[logic.target][2]:
+                world.merge_gap = world.tx[logic.target] - CAR_L / 2 - (world.x + 0.13)
         t += dt
     return logic, world, states
 
@@ -52,17 +55,16 @@ def test_pulls_over_to_free_lane(left_car, right_car, expected_y, side):
 
 def test_both_blocked_waits_then_merges_behind_traffic():
     logic, world, states = run(True, True, seconds=60.0)
-    # no SIGNAL <-> WAIT_GAP chatter when the overtaking car leaves the beam
     assert states == ['CRUISE', 'WAIT_GAP', 'SIGNAL', 'LANE_CHANGE', 'STOPPING', 'STOPPED']
     assert abs(abs(world.y) - 0.5) < 0.05
-    # merged BEHIND the car that passed, not into its side
-    k = logic.target
-    assert world.tx[k] - CAR_L / 2 > world.x + 0.13 + 0.3, (world.tx[k], world.x)
+    # the car that overtook us passed through the rear sensors' blind spot: the lane change
+    # may only start once it is completely ahead of our front bumper
+    assert world.merge_gap is not None and world.merge_gap > 0.15, world.merge_gap
 
 
 def test_sensor_geometry():
-    """45-degree front-corner beams: barrier beyond a free lane reads free, a car in the
-    adjacent lane ~0.3-0.8 m ahead reads blocked, a car exactly alongside is not seen."""
+    """45-degree rear-corner 'mirror' beams: barrier beyond a free lane reads free, a car in
+    the adjacent lane ~0.3-0.8 m behind reads blocked, a car alongside or ahead is not seen."""
     logic = LaneChangeLogic(LaneChangeParams())
     world = World(logic.p.cruise_speed)
     world.traffic['left'][2] = world.traffic['right'][2] = False
@@ -70,13 +72,31 @@ def test_sensor_geometry():
         d = world.sonar(side)[0]
         assert d > logic.p.free_threshold + 0.1 and logic.side_free(d, 0.0), (side, d)
     world.traffic['left'][2] = True
-    for off in (0.3, 0.5, 0.7, 0.8):
+    for off in (-0.35, -0.5, -0.65, -0.8):
         world.tx['left'] = off
         d = world.sonar('left')[0]
         assert not logic.side_free(d, 0.0), (off, d)
-    world.tx['left'] = 0.0                    # blind spot of forward-angled sensors
-    assert logic.side_free(world.sonar('left')[0], 0.0)
+    for off in (0.0, 0.3):                    # alongside (blind spot) / ahead: not seen
+        world.tx['left'] = off
+        assert logic.side_free(world.sonar('left')[0], 0.0)
     assert world.traffic['left'][0] == LANE
+
+
+def test_blind_spot_hold():
+    """After the last echo a side stays blocked for blind_spot_hold seconds."""
+    logic = LaneChangeLogic(LaneChangeParams())
+    logic.start()
+    near, far = (0.4, 0.0), (math.inf, 0.0)
+    logic.update(0.1, False, near, far)
+    assert 'L=BLOCKED' in logic.info
+    t = 0.0
+    while t < logic.p.blind_spot_hold - 0.2:
+        logic.update(0.1, False, far, far)
+        t += 0.1
+        assert 'L=BLOCKED' in logic.info, t
+    for _ in range(5):
+        logic.update(0.1, False, far, far)
+    assert 'L=free' in logic.info
 
 
 def test_no_free_lane_stops_in_lane():

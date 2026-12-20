@@ -19,9 +19,11 @@ lane_change_controller:
     cruise_speed: 0.25        # m/s
     lane_width: 0.50          # sideways distance of the lane change
     turn_rate: 0.6            # rad/s during the S-curve
-    free_threshold: 0.90      # m ALONG the 45-deg front-corner beam (~0.64 m sideways): car in next lane 0.45-0.86, barrier beyond a free lane >=1.0
+    free_threshold: 0.90       # m along the 45-deg REAR (mirror) beam: car behind ~0.46-0.80, free lane ~1.10
     signal_time: 2.0          # blinker on for this long before moving over
-    gap_timeout: 6.0          # no free lane for this long -> stop in lane with hazards
+    gap_timeout: 12.0         # no free lane for this long -> stop in lane with hazards
+    wait_speed_factor: 0.4    # slow down while waiting so traffic can pass
+    blind_spot_hold: 4.0      # s a side stays blocked after the rear sensor loses a car (blind spot)
     decel: 0.08               # m/s^2
     prefer: right             # when both sides are free
     sensor_timeout: 0.6

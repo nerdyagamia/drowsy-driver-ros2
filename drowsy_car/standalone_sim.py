@@ -29,13 +29,13 @@ from drowsy_car.lane_change import LaneChangeLogic, LaneChangeParams  # noqa: E4
 LANE = 0.5
 BARRIER_Y = 0.93          # inner face of the side barriers
 CAR_L, CAR_W = 0.22, 0.16
-# HC-SR04s on the front corners, angled 45 deg forward-outward ( /   \ ): beam origin
-# (transducer face) in base_link and beam yaw, same as urdf/kit_car.urdf.xacro
-SONAR_X, SONAR_Y = 0.122, 0.058
-SONAR_YAW = math.pi / 4
-# traffic spawn offsets (x ahead of the ego, m): inside the diagonal beams, which see the
-# side of a car in the adjacent lane between ~0.3 and ~0.7 m ahead (same as sim.launch.py)
-TRAFFIC_X = {'left': 0.50, 'right': 0.45}
+# HC-SR04s on the REAR corners, angled 45 deg backward-outward like side mirrors: beam
+# origin (transducer face) in base_link and beam yaw, same as urdf/kit_car.urdf.xacro
+SONAR_X, SONAR_Y = -0.107, 0.055
+SONAR_YAW = 3 * math.pi / 4
+# traffic spawn offsets (x relative to the ego, m): BEHIND, inside the rear 'mirror' beams,
+# which see a car in the adjacent lane ~0.3-0.85 m behind (same as sim.launch.py)
+TRAFFIC_X = {'left': -0.55, 'right': -0.55}
 PPM = 230                 # pixels per metre in the top view
 VIEW_W, VIEW_H = 640, 480
 
@@ -168,14 +168,14 @@ def draw_world(world, logic, sonars, blink_on):
     rect(0.036, -0.008, 0.054, 0.008, (200, 200, 200))        # ESP32 module
     rect(-0.093, -0.021, -0.016, 0.021, (30, 30, 30))         # battery
     rect(0.07, -0.02, 0.11, 0.02, (30, 30, 200))              # L298N
-    for sy in (1, -1):                                         # sonars on the front corners, 45 deg
+    for sy in (1, -1):                                         # sonars on the rear corners, 135 deg
         ux, uy = math.cos(sy * SONAR_YAW), math.sin(sy * SONAR_YAW)   # beam direction
         bx, by = SONAR_X - 0.012 * ux, sy * SONAR_Y - 0.012 * uy      # board centre
         poly([(bx + a * ux - b * uy, by + a * uy + b * ux)
               for a, b in ((-0.004, -0.0225), (0.012, -0.0225), (0.012, 0.0225), (-0.004, 0.0225))],
              (190, 70, 15))
-    for side, (bx, by) in (('left', (0.127, 0.018)), ('left', (-0.085, 0.055)),
-                           ('right', (0.127, -0.018)), ('right', (-0.085, -0.055))):
+    for side, (bx, by) in (('left', (0.125, 0.055)), ('left', (-0.088, 0.018)),
+                           ('right', (0.125, -0.055)), ('right', (-0.088, -0.018))):
         on = blink_on and logic.blinker in (side, 'hazard')
         p = px(world.x + bx * c - by * s, world.y + bx * s + by * c)
         cv2.circle(img, p, 6 if on else 3, (0, 165, 255) if on else (0, 70, 120), -1, cv2.LINE_AA)

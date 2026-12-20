@@ -3,7 +3,7 @@ lane_change_controller:
   ros__parameters:
     cruise_speed: 0.20
     lane_width: 0.30          # measure the "lanes" on your test track / floor
-    free_threshold: 0.50      # m along the 45-deg beam = ~0.35 m sideways + 6 cm mount: covers a car in the next 0.30 m lane (re-check on your track)
+    free_threshold: 0.50      # m along the 45-deg rear (mirror) beam = ~0.35 m sideways + 6 cm mount: covers a car in the next 0.30 m lane (re-check on your track)
     turn_rate: 0.9
     autostart: false          # press 's' in the camera window to start driving
 

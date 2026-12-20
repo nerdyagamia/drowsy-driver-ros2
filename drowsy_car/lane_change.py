@@ -15,8 +15,8 @@ States
 The alarm follows the CURRENT drowsy input (it stops as soon as the driver is
 awake again), but a pull-over that has started always continues to STOPPED.
 
-The sonar readings are distances in metres along the two front-corner beams
-(angled 45 deg forward-outward); a lane is considered free when its reading is > `free_threshold` (or no
+The sonar readings are distances in metres along the two REAR-corner beams
+(angled 45 deg backward-outward, like side mirrors); a lane is considered free when its reading is > `free_threshold` (or no
 echo at all) and the reading is fresh.
 """
 import math
@@ -28,10 +28,12 @@ class LaneChangeParams:
     cruise_speed: float = 0.25        # m/s
     lane_width: float = 0.50          # m (lateral displacement of the manoeuvre)
     turn_rate: float = 0.6            # rad/s used for the S-curve
-    free_threshold: float = 0.90      # m along the 45-deg beam (~0.64 m sideways) above this => lane free
+    free_threshold: float = 0.90      # m along the 45-deg rear beam (~0.64 m sideways) above this => lane free
     signal_time: float = 2.0          # s blinker before moving over
-    gap_timeout: float = 6.0          # s waiting for a gap before stopping in lane
-    wait_speed_factor: float = 0.6    # slow down while waiting for a gap
+    gap_timeout: float = 12.0         # s waiting for a gap before stopping in lane
+    wait_speed_factor: float = 0.4    # slow down while waiting for a gap (let traffic pass)
+    blind_spot_hold: float = 4.0      # s a side stays BLOCKED after its last echo: a car that
+                                      # overtakes leaves the rear beam while still alongside
     decel: float = 0.08               # m/s^2 comfortable deceleration
     prefer: str = 'right'             # side preferred when both are free
     sensor_timeout: float = 0.6       # s, older readings count as "blocked"
@@ -54,6 +56,8 @@ class LaneChangeLogic:
         self.alarm = False
         self.drowsy = False
         self.info = ''
+        self._clock = 0.0
+        self._blocked_at = {'left': -math.inf, 'right': -math.inf}
 
     def start(self):
         if self.state in ('IDLE', 'STOPPED', 'ESTOP'):
@@ -71,6 +75,14 @@ class LaneChangeLogic:
         if dist is None or math.isinf(dist) or dist <= 0.0 or dist >= self.p.max_range:
             return True                        # no echo => nothing there
         return dist > self.p.free_threshold
+
+    def _free_with_hold(self, side, reading):
+        """Rear 'mirror' sensors: once a car was seen, keep the side blocked for
+        blind_spot_hold seconds after it leaves the beam (it may be right beside us)."""
+        if not self.side_free(*reading):
+            self._blocked_at[side] = self._clock
+            return False
+        return self._clock - self._blocked_at[side] >= self.p.blind_spot_hold
 
     def choose_side(self, left_free, right_free):
         if left_free and right_free:
@@ -99,8 +111,9 @@ class LaneChangeLogic:
         """left/right: (distance_m or None, age_s or None). Returns (v, w)."""
         p = self.p
         self.t_state += dt
-        lf = self.side_free(*left)
-        rf = self.side_free(*right)
+        self._clock += dt
+        lf = self._free_with_hold('left', left)
+        rf = self._free_with_hold('right', right)
 
         self.alarm = bool(drowsy)              # sound only while the driver is drowsy
         if drowsy and not self.drowsy and self.state == 'CRUISE':
@@ -120,7 +133,7 @@ class LaneChangeLogic:
         elif st == 'CRUISE':
             self.v, self.w = p.cruise_speed, 0.0
         elif st == 'SIGNAL':
-            self.v, self.w = p.cruise_speed, 0.0
+            self.w = 0.0                       # keep current speed (slow after WAIT_GAP)
             still_free = lf if self.target == 'left' else rf
             if not still_free:                 # target lane got occupied -> look again
                 side = self.choose_side(lf, rf)
@@ -140,7 +153,6 @@ class LaneChangeLogic:
             if side:
                 self.target, self.blinker = side, side
                 self._go('SIGNAL')
-                self.t_state = p.signal_time * 0.5   # already waited, shorter signal
             elif self.t_state >= p.gap_timeout:
                 self.blinker = 'hazard'
                 self._go('STOPPING')

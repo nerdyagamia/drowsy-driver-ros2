@@ -80,10 +80,13 @@ ros2 launch drowsy_car sim.launch.py traffic:=none rviz:=true
 The car starts cruising 6 s after launch. Without the camera you can trigger it by hand:
 `ros2 topic pub -1 --qos-durability transient_local /driver/drowsy std_msgs/msg/Bool "{data: true}"`
 
-The road is scaled to the kit: lanes are 0.5 m wide, the car is 0.16 m wide. The HC-SR04s sit on the front
-corners angled 45° forward-outward ( `/   \` ), so they measure along the diagonal (sideways ≈ 0.7 × reading):
-a car in the next lane 0.3–0.8 m ahead reads about 0.45–0.85 m, a free lane about 1.1 m (to the barrier);
-`free_threshold` is 0.90 m. A car exactly alongside is in the sensors' blind spot.
+The road is scaled to the kit: lanes are 0.5 m wide, the car is 0.16 m wide. The HC-SR04s work like **side
+mirrors**: they sit on the rear corners, angled 45° backward-outward, and watch for a car coming up in the next
+lane. They measure along the diagonal (sideways ≈ 0.7 × reading). A car in the next lane 0.3–0.85 m behind reads
+about 0.46–0.80 m and a free lane about 1.1 m (to the barrier), so `free_threshold` is 0.90 m. Like real
+mirrors they have a blind spot right beside the car. When a car overtakes and leaves the beam, that side stays
+blocked for `blind_spot_hold` (4 s) while the car keeps slowing, so it only moves over once the other car is
+fully ahead. The traffic cars start 0.55 m behind the ego car.
 
 ## 3. Real car — ESP32 + micro-ROS
 
@@ -108,8 +111,8 @@ The ESP32 only drives outputs and reads the sensors. Speed, trim and direction c
 | | IN3 / IN4 | GPIO 14 / 13 — right motor on OUT3/OUT4 |
 | | 12V / GND | battery + / battery − **and ESP32 GND (common ground!)** |
 | | 5V out | ESP32 **VIN** (only with the 5V-EN jumper and a battery of 7 V or more) |
-| HC-SR04 left (front-left corner, 45° forward-left) | TRIG / ECHO | GPIO 18 / GPIO 19 **via divider** |
-| HC-SR04 right (front-right corner, 45° forward-right) | TRIG / ECHO | GPIO 22 / GPIO 23 **via divider** |
+| HC-SR04 left (rear-left corner, aimed 45° backward-left like a mirror) | TRIG / ECHO | GPIO 18 / GPIO 19 **via divider** |
+| HC-SR04 right (rear-right corner, aimed 45° backward-right) | TRIG / ECHO | GPIO 22 / GPIO 23 **via divider** |
 | HC-SR04 VCC | | 5 V (VIN), GND |
 | Left / right blinker LED + 220 Ω | | GPIO 16 / GPIO 17 |
 | Buzzer + | | GPIO 4 |

@@ -72,8 +72,8 @@
     <visual><origin xyz="0.02 0 ${deck2_z}"/>
       <geometry><box size="${plate_l*0.9} ${plate_w} ${plate_t}"/></geometry><material name="acrylic"/></visual>
     <!-- brass standoffs -->
-    <xacro:standoff x="0.095" y="0.05"/>     <!-- moved back: clear of the corner sonars -->
-    <xacro:standoff x="0.095" y="-0.05"/>
+    <xacro:standoff x="0.11" y="0.055"/>
+    <xacro:standoff x="0.11" y="-0.055"/>
     <xacro:standoff x="-0.06" y="0.055"/>
     <xacro:standoff x="-0.06" y="-0.055"/>
     <!-- TT gear motors (yellow) under the lower deck -->
@@ -119,9 +119,10 @@
 
   <!-- ===================== HC-SR04 ultrasonic sensors ===================== -->
   <!-- sensor frame: x axis points outwards (REP-103 for sensor_msgs/Range).
-       Mounted on the front corners of the lower deck, yawed +-45 deg: the beams look
-       forward-left / forward-right ( /   \ ), so a reading d is measured along the
-       diagonal, i.e. lateral distance ~= 0.707 d. -->
+       Mounted on the REAR corners of the lower deck, yawed +-135 deg: like side mirrors
+       the beams look backward-left / backward-right ( \   / seen from above, car facing
+       up), covering a car approaching in the adjacent lane. A reading d is measured along
+       the diagonal, i.e. lateral distance ~= 0.707 d. -->
   <xacro:macro name="hcsr04" params="side x y yaw">
     <link name="sonar_${side}_link">
       <visual><geometry><box size="0.002 0.045 0.02"/></geometry><material name="sonar_blue"/></visual>
@@ -162,10 +163,10 @@
       </sensor>
     </gazebo>
   </xacro:macro>
-  <!-- front-left: aims forward-left (+45 deg), front-right: forward-right (-45 deg).
-       Beam origin (transducer face) ends up at about (0.122, +-0.058). -->
-  <xacro:hcsr04 side="left" x="0.112" y="0.048" yaw="${pi/4}"/>
-  <xacro:hcsr04 side="right" x="0.112" y="-0.048" yaw="${-pi/4}"/>
+  <!-- rear-left: aims backward-left (+135 deg), rear-right: backward-right (-135 deg).
+       Beam origin (transducer face) ends up at about (-0.107, +-0.055). -->
+  <xacro:hcsr04 side="left" x="-0.097" y="0.045" yaw="${3*pi/4}"/>
+  <xacro:hcsr04 side="right" x="-0.097" y="-0.045" yaw="${-3*pi/4}"/>
 
   <!-- ===================== blinker LEDs ===================== -->
   <xacro:macro name="blinker" params="name x y">
@@ -177,10 +178,10 @@
       <origin xyz="${x} ${y} ${deck1_z+0.006}"/>
     </joint>
   </xacro:macro>
-  <xacro:blinker name="front_left" x="0.127" y="0.018"/>    <!-- inboard of the corner sonar -->
-  <xacro:blinker name="front_right" x="0.127" y="-0.018"/>
-  <xacro:blinker name="rear_left" x="-0.085" y="0.055"/>
-  <xacro:blinker name="rear_right" x="-0.085" y="-0.055"/>
+  <xacro:blinker name="front_left" x="0.125" y="0.055"/>
+  <xacro:blinker name="front_right" x="0.125" y="-0.055"/>
+  <xacro:blinker name="rear_left" x="-0.088" y="0.018"/>    <!-- inboard of the corner sonar -->
+  <xacro:blinker name="rear_right" x="-0.088" y="-0.018"/>
 
   <!-- ===================== wheels ===================== -->
   <xacro:macro name="wheel" params="side y">
