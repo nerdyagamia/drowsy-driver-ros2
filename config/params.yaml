@@ -1,0 +1,26 @@
+# Shared parameters (simulation AND real car). Distances in metres.
+drowsiness_detector:
+  ros__parameters:
+    camera_index: 0
+    show_window: true
+    mirror: true
+    closed_time: 1.5          # s eyes closed continuously -> drowsy
+    perclos_threshold: 0.45   # fraction of closed-eye frames over perclos_window
+    perclos_window: 20.0
+    no_face_is_drowsy: true   # head dropped / face lost for no_face_time -> drowsy
+    no_face_time: 3.0
+    ear_ratio: 0.72           # EAR threshold = 0.72 x your calibrated open-eye EAR
+    use_classifier: true      # fuse HOG+SVM eye classifier trained on the Kaggle dataset
+    classifier_weight: 0.5
+
+lane_change_controller:
+  ros__parameters:
+    cruise_speed: 0.25        # m/s
+    lane_width: 0.50          # sideways distance of the lane change
+    turn_rate: 0.6            # rad/s during the S-curve
+    free_threshold: 0.45      # side sonar distance above this = lane free
+    signal_time: 2.0          # blinker on for this long before moving over
+    gap_timeout: 6.0          # no free lane for this long -> stop in lane with hazards
+    decel: 0.08               # m/s^2
+    prefer: right             # when both sides are free
+    sensor_timeout: 0.6

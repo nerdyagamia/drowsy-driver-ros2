@@ -1,0 +1,235 @@
+<?xml version="1.0"?>
+<!--
+  "Arduino smart car kit" look-alike: clear acrylic double deck chassis, two yellow
+  TT gear motors, rubber wheels, front ball caster, ESP32 DevKit, red L298N motor
+  driver with heatsink, 2x18650 battery holder, two HC-SR04 ultrasonic sensors
+  facing LEFT and RIGHT, four orange blinker LEDs and a buzzer.
+  Dimensions in metres, approximately those of the real kit.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="drowsy_car">
+  <xacro:arg name="sim" default="true"/>
+
+  <xacro:property name="wheel_r" value="0.0325"/>
+  <xacro:property name="wheel_w" value="0.026"/>
+  <xacro:property name="wheel_sep" value="0.156"/>
+  <xacro:property name="wheel_x" value="-0.05"/>
+  <xacro:property name="plate_l" value="0.22"/>
+  <xacro:property name="plate_w" value="0.13"/>
+  <xacro:property name="plate_t" value="0.003"/>
+  <xacro:property name="deck1_z" value="0.0125"/>   <!-- above axle -->
+  <xacro:property name="deck2_z" value="0.0525"/>
+  <xacro:property name="caster_r" value="0.0125"/>
+
+  <!-- ===================== materials ===================== -->
+  <material name="acrylic"><color rgba="0.75 0.9 1.0 0.45"/></material>
+  <material name="yellow"><color rgba="1.0 0.8 0.05 1"/></material>
+  <material name="black"><color rgba="0.05 0.05 0.05 1"/></material>
+  <material name="uno_blue"><color rgba="0.0 0.45 0.65 1"/></material>
+  <material name="sonar_blue"><color rgba="0.05 0.25 0.75 1"/></material>
+  <material name="red_pcb"><color rgba="0.8 0.05 0.05 1"/></material>
+  <material name="silver"><color rgba="0.8 0.8 0.82 1"/></material>
+  <material name="brass"><color rgba="0.85 0.7 0.3 1"/></material>
+  <material name="orange"><color rgba="1.0 0.5 0.0 1"/></material>
+  <material name="white"><color rgba="0.95 0.95 0.95 1"/></material>
+  <material name="green_batt"><color rgba="0.1 0.6 0.2 1"/></material>
+
+  <!-- ===================== macros ===================== -->
+  <xacro:macro name="box_inertia" params="m x y z">
+    <inertial><mass value="${m}"/>
+      <inertia ixx="${m*(y*y+z*z)/12}" iyy="${m*(x*x+z*z)/12}" izz="${m*(x*x+y*y)/12}" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- a fixed decorative part -->
+  <xacro:macro name="part" params="name parent xyz rpy:='0 0 0' size mat">
+    <link name="${name}">
+      <visual><geometry><box size="${size}"/></geometry><material name="${mat}"/></visual>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="${parent}"/><child link="${name}"/><origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="standoff" params="x y">
+      <visual><origin xyz="${x} ${y} ${(deck1_z+deck2_z)/2}"/>
+        <geometry><cylinder radius="0.0025" length="${deck2_z-deck1_z}"/></geometry><material name="brass"/></visual>
+    </xacro:macro>
+
+  <!-- ===================== base ===================== -->
+  <link name="base_footprint"/>
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/><child link="base_link"/>
+    <origin xyz="0 0 ${wheel_r}"/>
+  </joint>
+
+  <!-- base_link: centre of the drive axle (x forward, y left) -->
+  <link name="base_link">
+    <!-- lower acrylic deck -->
+    <visual><origin xyz="0.02 0 ${deck1_z}"/>
+      <geometry><box size="${plate_l} ${plate_w} ${plate_t}"/></geometry><material name="acrylic"/></visual>
+    <!-- upper acrylic deck -->
+    <visual><origin xyz="0.02 0 ${deck2_z}"/>
+      <geometry><box size="${plate_l*0.9} ${plate_w} ${plate_t}"/></geometry><material name="acrylic"/></visual>
+    <!-- brass standoffs -->
+    <xacro:standoff x="0.11" y="0.055"/>
+    <xacro:standoff x="0.11" y="-0.055"/>
+    <xacro:standoff x="-0.06" y="0.055"/>
+    <xacro:standoff x="-0.06" y="-0.055"/>
+    <!-- TT gear motors (yellow) under the lower deck -->
+    <visual><origin xyz="${wheel_x+0.02} 0.045 -0.002"/>
+      <geometry><box size="0.065 0.022 0.019"/></geometry><material name="yellow"/></visual>
+    <visual><origin xyz="${wheel_x+0.02} -0.045 -0.002"/>
+      <geometry><box size="0.065 0.022 0.019"/></geometry><material name="yellow"/></visual>
+    <!-- motor white terminal caps -->
+    <visual><origin xyz="${wheel_x+0.057} 0.045 -0.002"/>
+      <geometry><box size="0.01 0.018 0.015"/></geometry><material name="white"/></visual>
+    <visual><origin xyz="${wheel_x+0.057} -0.045 -0.002"/>
+      <geometry><box size="0.01 0.018 0.015"/></geometry><material name="white"/></visual>
+
+    <collision><origin xyz="0.02 0 ${(deck1_z+deck2_z)/2}"/>
+      <geometry><box size="${plate_l} ${plate_w} ${deck2_z-deck1_z+plate_t}"/></geometry></collision>
+    <xacro:box_inertia m="0.45" x="${plate_l}" y="${plate_w}" z="0.05"/>
+  </link>
+
+  <!-- ===================== electronics ===================== -->
+  <!-- ESP32 DevKit v1 (on a breadboard-style shield) on the upper deck -->
+  <xacro:part name="esp32_shield" parent="base_link" xyz="0.035 0 ${deck2_z+0.003}" size="0.07 0.05 0.0016" mat="white"/>
+  <xacro:part name="esp32_board" parent="esp32_shield" xyz="0 0 0.009" size="0.052 0.028 0.0016" mat="black"/>
+  <xacro:part name="esp32_pins_l" parent="esp32_shield" xyz="0 0.0125 0.004" size="0.048 0.003 0.008" mat="black"/>
+  <xacro:part name="esp32_pins_r" parent="esp32_shield" xyz="0 -0.0125 0.004" size="0.048 0.003 0.008" mat="black"/>
+  <xacro:part name="esp32_module" parent="esp32_board" xyz="0.01 0 0.0018" size="0.018 0.016 0.003" mat="silver"/>
+  <xacro:part name="esp32_antenna" parent="esp32_board" xyz="0.0235 0 0.001" size="0.006 0.016 0.0008" mat="uno_blue"/>
+  <xacro:part name="esp32_usb" parent="esp32_board" xyz="-0.025 0 0.0015" size="0.006 0.008 0.003" mat="silver"/>
+
+  <!-- battery holder 2x18650 on the upper deck, rear -->
+  <xacro:part name="battery_box" parent="base_link" xyz="-0.055 0 ${deck2_z+0.012}" size="0.077 0.042 0.021" mat="black"/>
+  <xacro:part name="battery_cell" parent="battery_box" xyz="0 0 0.006" size="0.068 0.036 0.012" mat="green_batt"/>
+
+  <!-- L298N motor driver (red) with black heatsink on the lower deck -->
+  <xacro:part name="l298n" parent="base_link" xyz="0.0 0 ${deck1_z+0.004}" size="0.043 0.043 0.0016" mat="red_pcb"/>
+  <xacro:part name="l298n_heatsink" parent="l298n" xyz="0.005 0 0.013" size="0.015 0.023 0.025" mat="black"/>
+  <xacro:part name="l298n_term_a" parent="l298n" xyz="-0.004 0.017 0.005" size="0.015 0.008 0.009" mat="uno_blue"/>
+  <xacro:part name="l298n_term_b" parent="l298n" xyz="-0.004 -0.017 0.005" size="0.015 0.008 0.009" mat="uno_blue"/>
+
+  <!-- buzzer -->
+  <link name="buzzer"><visual><geometry><cylinder radius="0.006" length="0.009"/></geometry><material name="black"/></visual></link>
+  <joint name="buzzer_joint" type="fixed"><parent link="base_link"/><child link="buzzer"/>
+    <origin xyz="0.08 0.03 ${deck2_z+0.006}"/></joint>
+
+  <!-- ===================== HC-SR04 ultrasonic sensors ===================== -->
+  <!-- sensor frame: x axis points outwards (REP-103 for sensor_msgs/Range) -->
+  <xacro:macro name="hcsr04" params="side y yaw">
+    <link name="sonar_${side}_link">
+      <visual><geometry><box size="0.002 0.045 0.02"/></geometry><material name="sonar_blue"/></visual>
+      <visual><origin xyz="0.007 0.013 0" rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="0.008" length="0.012"/></geometry><material name="silver"/></visual>
+      <visual><origin xyz="0.007 -0.013 0" rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="0.008" length="0.012"/></geometry><material name="silver"/></visual>
+      <visual><origin xyz="0.0135 0.013 0" rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="0.006" length="0.001"/></geometry><material name="black"/></visual>
+      <visual><origin xyz="0.0135 -0.013 0" rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="0.006" length="0.001"/></geometry><material name="black"/></visual>
+    </link>
+    <joint name="sonar_${side}_joint" type="fixed">
+      <parent link="base_link"/><child link="sonar_${side}_link"/>
+      <origin xyz="0.04 ${y} ${deck1_z+0.016}" rpy="0 0 ${yaw}"/>
+    </joint>
+    <gazebo reference="sonar_${side}_link">
+      <sensor name="sonar_${side}" type="gpu_lidar">
+        <pose>0.014 0 0 0 0 0</pose>
+        <topic>ultrasonic/${side}/scan</topic>
+        <gz_frame_id>sonar_${side}_link</gz_frame_id>
+        <update_rate>15</update_rate>
+        <always_on>1</always_on>
+        <visualize>true</visualize>
+        <lidar>
+          <scan>
+            <!-- HC-SR04: ~15 deg cone -->
+            <horizontal><samples>9</samples><resolution>1</resolution>
+              <min_angle>-0.13</min_angle><max_angle>0.13</max_angle></horizontal>
+            <vertical><samples>3</samples><resolution>1</resolution>
+              <min_angle>-0.1</min_angle><max_angle>0.1</max_angle></vertical>
+          </scan>
+          <range><min>0.02</min><max>4.0</max><resolution>0.003</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.004</stddev></noise>
+        </lidar>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+  <xacro:hcsr04 side="left" y="${plate_w/2+0.001}" yaw="${pi/2}"/>
+  <xacro:hcsr04 side="right" y="${-plate_w/2-0.001}" yaw="${-pi/2}"/>
+
+  <!-- ===================== blinker LEDs ===================== -->
+  <xacro:macro name="blinker" params="name x y">
+    <link name="blinker_${name}">
+      <visual name="led_${name}"><geometry><sphere radius="0.005"/></geometry><material name="orange"/></visual>
+    </link>
+    <joint name="blinker_${name}_joint" type="fixed">
+      <parent link="base_link"/><child link="blinker_${name}"/>
+      <origin xyz="${x} ${y} ${deck1_z+0.006}"/>
+    </joint>
+  </xacro:macro>
+  <xacro:blinker name="front_left" x="0.125" y="0.055"/>
+  <xacro:blinker name="front_right" x="0.125" y="-0.055"/>
+  <xacro:blinker name="rear_left" x="-0.085" y="0.055"/>
+  <xacro:blinker name="rear_right" x="-0.085" y="-0.055"/>
+
+  <!-- ===================== wheels ===================== -->
+  <xacro:macro name="wheel" params="side y">
+    <link name="wheel_${side}">
+      <visual><origin rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_r}" length="${wheel_w}"/></geometry><material name="black"/></visual>
+      <visual><origin xyz="0 ${0.0135 if y > 0 else -0.0135} 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_r*0.62}" length="0.002"/></geometry><material name="yellow"/></visual>
+      <collision><origin rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_r}" length="${wheel_w}"/></geometry></collision>
+      <inertial><mass value="0.04"/>
+        <inertia ixx="1.3e-5" iyy="2.1e-5" izz="1.3e-5" ixy="0" ixz="0" iyz="0"/></inertial>
+    </link>
+    <joint name="wheel_${side}_joint" type="continuous">
+      <parent link="base_link"/><child link="wheel_${side}"/>
+      <origin xyz="${wheel_x} ${y} 0"/><axis xyz="0 1 0"/>
+    </joint>
+    <gazebo reference="wheel_${side}">
+      <mu1>1.2</mu1><mu2>1.2</mu2>
+    </gazebo>
+  </xacro:macro>
+  <xacro:wheel side="left" y="${wheel_sep/2}"/>
+  <xacro:wheel side="right" y="${-wheel_sep/2}"/>
+
+  <!-- front ball caster (frictionless) -->
+  <link name="caster">
+    <visual><geometry><sphere radius="${caster_r}"/></geometry><material name="silver"/></visual>
+    <collision><geometry><sphere radius="${caster_r}"/></geometry></collision>
+    <inertial><mass value="0.01"/><inertia ixx="1e-6" iyy="1e-6" izz="1e-6" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="caster_joint" type="fixed">
+    <parent link="base_link"/><child link="caster"/>
+    <origin xyz="0.1 0 ${caster_r - wheel_r}"/>
+  </joint>
+  <gazebo reference="caster">
+    <mu1>0.0</mu1><mu2>0.0</mu2>
+  </gazebo>
+
+  <!-- ===================== Gazebo plugins ===================== -->
+  <xacro:if value="$(arg sim)">
+    <gazebo>
+      <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+        <left_joint>wheel_left_joint</left_joint>
+        <right_joint>wheel_right_joint</right_joint>
+        <wheel_separation>${wheel_sep}</wheel_separation>
+        <wheel_radius>${wheel_r}</wheel_radius>
+        <max_linear_acceleration>1.0</max_linear_acceleration>
+        <topic>cmd_vel</topic>
+        <odom_topic>odom</odom_topic>
+        <tf_topic>tf</tf_topic>
+        <frame_id>odom</frame_id>
+        <child_frame_id>base_footprint</child_frame_id>
+        <odom_publisher_frequency>30</odom_publisher_frequency>
+      </plugin>
+      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+        <topic>joint_states</topic>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+</robot>

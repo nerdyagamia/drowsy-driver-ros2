@@ -1,0 +1,186 @@
+# drowsy_car — drowsy-driver pull-over system (ROS 2 Jazzy · Gazebo · ESP32 micro-ROS)
+
+The laptop camera watches the driver. When they doze off, the car:
+
+1. **warns** the driver: alarm on the laptop speakers, spoken warning, and the buzzer on the car
+2. **turns on the blinker** toward a free lane, picked using the **left and right HC-SR04** sensors
+   (a lane counts as free when the side reading is greater than `free_threshold`)
+3. **changes lane** (an S-shaped manoeuvre that shifts the car exactly one lane sideways)
+4. **slows down gently to a stop** with the hazard lights on, and stays stopped until you reset it
+
+If neither side is free, it puts the hazards on, slows down and waits for a gap. If no gap opens within
+`gap_timeout`, it stops in its own lane.
+
+The same detector and the same decision logic run in all three modes:
+
+| Mode | Command | Uses |
+|---|---|---|
+| 1. Standalone demo | `ros2 run drowsy_car standalone_sim` | camera + 2D top-down road, no ROS graph or Gazebo |
+| 2. ROS 2 + Gazebo | `ros2 launch drowsy_car sim.launch.py` | camera + Gazebo model of the kit car, traffic, simulated sonars |
+| 3. Real car | `ros2 launch drowsy_car hardware.launch.py` | camera + **ESP32 (micro-ROS)** + L298N + 2× HC-SR04 |
+
+## Install
+
+Ubuntu 24.04 + ROS 2 Jazzy (`ros-jazzy-desktop`, `ros-jazzy-ros-gz`, `ros-jazzy-xacro`).
+
+```bash
+mkdir -p ~/ros2_ws/src && cd ~/ros2_ws/src
+git clone https://github.com/nerdyagamia/drowsy-driver-ros2.git drowsy_car
+./drowsy_car/scripts/setup_microros_agent.sh        # builds the micro-ROS agent (only needed for the real car)
+cd ~/ros2_ws && colcon build --symlink-install --packages-select drowsy_car
+source install/setup.bash
+```
+The 54 MB facial-landmark model is downloaded automatically into `~/.cache/drowsy_car` on the first run.
+**MediaPipe is not used on purpose:** installing it upgrades numpy to 2.x and breaks `cv_bridge` and the other
+ROS 2 Jazzy Python packages. Only the system OpenCV 4.6 is used.
+
+## How detection works (`drowsy_car/detector.py`)
+
+* Face: OpenCV DNN ResNet-10 SSD (`models/res10.caffemodel`)
+* 68 landmarks: OpenCV FacemarkLBF
+* **EAR** (eye aspect ratio) for both eyes, calibrated to you during the first 3 s. Keep your eyes open
+  and look at the camera; press `c` to recalibrate.
+* **Eye-state classifier** (HOG features + RBF SVM, `models/eye_state_svm.xml`) trained on the Kaggle
+  [Drowsiness Dataset](https://www.kaggle.com/datasets/dheerajperumandla/drowsiness-dataset)
+  (`train/Open`, `train/Closed`), 95.9 % validation accuracy. Its score is averaged with the EAR vote.
+  To retrain:
+  ```bash
+  mkdir -p ~/ros2_ws/datasets/drowsiness-dataset && cd ~/ros2_ws/datasets
+  curl -L -o d.zip https://www.kaggle.com/api/v1/datasets/download/dheerajperumandla/drowsiness-dataset
+  unzip -q d.zip -d drowsiness-dataset
+  ros2 run drowsy_car train_eye_classifier --data ~/ros2_ws/datasets/drowsiness-dataset \
+      --out ~/ros2_ws/src/drowsy_car/models/eye_state_svm.xml
+  ```
+* The driver counts as **DROWSY** when any of these happens:
+  * eyes closed continuously for `closed_time` (1.5 s)
+  * PERCLOS (share of closed-eye frames over 20 s) of at least 45 %
+  * no face visible for 3 s (head dropped)
+
+  Yawns are counted and shown, but they don't trigger a pull-over.
+
+Camera-window keys: `s` start, `r` reset, `space` emergency stop, `c` recalibrate, `d` fake drowsiness
+(for testing), `q` quit. Standalone only: `1`/`2` toggle a car in the left/right lane.
+
+## 1. Standalone demo
+```bash
+ros2 run drowsy_car standalone_sim            # --no-sound to mute
+```
+The car starts when calibration finishes. Close your eyes for 1.5 s and watch it pull over.
+
+## 2. Gazebo simulation
+```bash
+ros2 launch drowsy_car sim.launch.py                    # car in the LEFT lane -> pulls over right
+ros2 launch drowsy_car sim.launch.py traffic:=right     # pulls over left
+ros2 launch drowsy_car sim.launch.py traffic:=both      # waits for a gap (traffic overtakes), then merges
+ros2 launch drowsy_car sim.launch.py traffic:=none rviz:=true
+# other args: gui:=false (headless)  sound:=false  detector:=false  camera_index:=1
+```
+The car starts cruising 6 s after launch. Without the camera you can trigger it by hand:
+`ros2 topic pub -1 --qos-durability transient_local /driver/drowsy std_msgs/msg/Bool "{data: true}"`
+
+The road is scaled to the kit: lanes are 0.5 m wide, the car is 0.16 m wide. A car alongside reads about
+0.35 m on the side sonar, a free lane about 0.85 m (to the barrier).
+
+## 3. Real car — ESP32 + micro-ROS
+
+```
+laptop                                                         ESP32 (micro-ROS node /esp32_car)
+ detector ─/driver/drowsy─► controller ─/cmd_vel─► motor_mixer ─/motors/pwm──►  L298N ─► TT motors
+                               │  ▲      ─/car/blinker──────────────────────►  blinker LEDs
+                               │  │      ─/car/alarm────────────────────────►  buzzer
+ alarm (laptop speakers) ◄─────┘  └──────/ultrasonic/left|right (Range)◄────  2× HC-SR04
+                       micro_ros_agent  ⇆  USB serial (or WiFi UDP)
+```
+The ESP32 only drives outputs and reads the sensors. Speed, trim and direction calibration lives in the
+`motor_mixer` node (ROS parameters), so tuning never needs a reflash.
+
+### Wiring (ESP32 DevKit v1) — pins are set in `firmware/esp32_car/include/config.h`
+
+| Part | Pin | → ESP32 |
+|---|---|---|
+| L298N | ENA (remove jumper) | GPIO 25 (PWM) |
+| | IN1 / IN2 | GPIO 26 / 27 — left motor on OUT1/OUT2 |
+| | ENB (remove jumper) | GPIO 32 (PWM) |
+| | IN3 / IN4 | GPIO 14 / 13 — right motor on OUT3/OUT4 |
+| | 12V / GND | battery + / battery − **and ESP32 GND (common ground!)** |
+| | 5V out | ESP32 **VIN** (only with the 5V-EN jumper and a battery of 7 V or more) |
+| HC-SR04 left (facing left) | TRIG / ECHO | GPIO 18 / GPIO 19 **via divider** |
+| HC-SR04 right (facing right) | TRIG / ECHO | GPIO 22 / GPIO 23 **via divider** |
+| HC-SR04 VCC | | 5 V (VIN), GND |
+| Left / right blinker LED + 220 Ω | | GPIO 16 / GPIO 17 |
+| Buzzer + | | GPIO 4 |
+| On-board LED | | GPIO 2: lit = connected to the agent |
+
+⚠️ **The HC-SR04's ECHO pin outputs 5 V and the ESP32 is a 3.3 V part.** Use a divider on each ECHO:
+ECHO → 1 kΩ → GPIO, and GPIO → 2 kΩ → GND. TRIG can be driven straight from the 3.3 V pin.
+
+### Flash the firmware (PlatformIO)
+```bash
+pip install --user platformio      # or the PlatformIO extension in VS Code
+cd ~/ros2_ws/src/drowsy_car/firmware/esp32_car
+pio run -e serial -t upload         # USB serial transport
+```
+Build in a terminal **without ROS sourced**: micro_ros_platformio compiles its own micro-ROS library, and a
+sourced ROS environment breaks that build. The first build takes several minutes.
+
+For WiFi, set `WIFI_SSID`, `WIFI_PASS` and `AGENT_IP` (your laptop's IP) in `include/config.h`, then run
+`pio run -e wifi -t upload`.
+
+### Run
+```bash
+ros2 launch drowsy_car hardware.launch.py                      # ESP32 on /dev/ttyUSB0
+ros2 launch drowsy_car hardware.launch.py port:=/dev/ttyACM0   # some boards show up as ACM
+ros2 launch drowsy_car hardware.launch.py transport:=udp       # WiFi build
+```
+Check the link: the blue LED should light, and `ros2 node list` should show `/esp32_car`.
+Then try `ros2 topic echo /ultrasonic/left`.
+If the agent connects but nothing happens, press the ESP32's **EN** (reset) button once.
+Press `s` in the camera window to start and `space` for the emergency stop. The motors stop within 0.5 s if
+commands stop arriving or the agent is lost.
+
+**Ubuntu gotcha:** CP210x/CH340 boards appear as `/dev/ttyUSB0`, but the `brltty` package can grab them,
+so the port disappears. If that happens, run `sudo apt remove brltty`. Your user must be in the `dialout` group.
+
+### Calibrate (TT motors have no encoders, so the lane change is timed)
+These are live parameters on `motor_mixer` (`ros2 param set /motor_mixer left_trim 0.92`); save the final
+values in `config/hardware.yaml`.
+1. **Direction:** if a wheel turns backwards, set `invert_left` / `invert_right`.
+2. **Straight line:** if the car drifts, lower `left_trim` or `right_trim` on the faster side.
+3. **Speed:** `ros2 topic pub -r 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}}"` for 5 s
+   (with only the agent and `motor_mixer` running). If it travels 1.2 m instead of 1.0 m, multiply
+   `max_wheel_speed` by 1.2.
+4. **Lanes:** set `lane_width` (the sideways distance you want) and `free_threshold` (the distance below
+   which a side counts as occupied) in `config/hardware.yaml`.
+
+## Topics
+| Topic | Type | From → to |
+|---|---|---|
+| `/driver/drowsy` | std_msgs/Bool (latched) | detector → controller |
+| `/cmd_vel` | geometry_msgs/Twist | controller → Gazebo DiffDrive / motor_mixer |
+| `/motors/pwm` | std_msgs/Int16MultiArray `[left, right]` | motor_mixer → ESP32 |
+| `/ultrasonic/left`, `/ultrasonic/right` | sensor_msgs/Range (+inf = no echo) | ESP32 / sim_sonar → controller |
+| `/car/blinker` | std_msgs/String `off\|left\|right\|hazard` | controller → ESP32 / sim_blinker / HUD |
+| `/car/alarm` | std_msgs/Bool | controller → ESP32 buzzer / laptop alarm |
+| `/car/state` | std_msgs/String | controller → HUD |
+| `/car/command` | std_msgs/String `start\|reset\|stop` | camera window keys → controller, detector |
+
+## Tests
+```bash
+cd ~/ros2_ws/src/drowsy_car && python3 -m pytest test
+```
+These are closed-loop tests of the pull-over logic for left-, right-, both- and none-blocked traffic, plus
+sensor timeouts and the motor mixing.
+
+## Files
+```
+drowsy_car/detector.py        face, landmarks, EAR/MAR, SVM fusion, drowsiness decision, HUD
+drowsy_car/lane_change.py     pull-over state machine (shared)
+drowsy_car/*_node.py          ROS 2 wrappers (detector, controller, alarm)
+drowsy_car/motor_mixer.py     /cmd_vel -> /motors/pwm for the ESP32
+drowsy_car/sim_nodes.py       Gazebo helpers (sonar->Range, traffic, blinker LEDs)
+drowsy_car/standalone_sim.py  no-ROS demo
+firmware/esp32_car/           PlatformIO micro-ROS firmware
+urdf/kit_car.urdf.xacro       kit-car look-alike (Gazebo + RViz)
+worlds/gen_highway.py         generates worlds/highway.sdf
+scripts/setup_microros_agent.sh
+```

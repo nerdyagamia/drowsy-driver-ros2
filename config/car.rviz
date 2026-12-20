@@ -1,0 +1,69 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 0.5
+      Plane Cell Count: 40
+      Reference Frame: <Fixed Frame>
+      Value: true
+    - Class: rviz_default_plugins/RobotModel
+      Name: RobotModel
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Durability Policy: Transient Local
+      Value: true
+    - Class: rviz_default_plugins/Range
+      Name: Sonar left
+      Enabled: true
+      Color: 0; 255; 0
+      Alpha: 0.4
+      Topic:
+        Value: /ultrasonic/left
+        Reliability Policy: Best Effort
+      Value: true
+    - Class: rviz_default_plugins/Range
+      Name: Sonar right
+      Enabled: true
+      Color: 255; 128; 0
+      Alpha: 0.4
+      Topic:
+        Value: /ultrasonic/right
+        Reliability Policy: Best Effort
+      Value: true
+    - Class: rviz_default_plugins/Odometry
+      Name: Odometry
+      Enabled: true
+      Keep: 200
+      Shape:
+        Value: Arrow
+      Topic:
+        Value: /odom
+      Value: true
+  Enabled: true
+  Global Options:
+    Fixed Frame: odom
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/ThirdPersonFollower
+      Name: Current View
+      Target Frame: base_footprint
+      Distance: 1.6
+      Pitch: 0.6
+      Yaw: 3.14
+      Focal Point: {X: 0.3, Y: 0, Z: 0}
+      Value: ThirdPersonFollower (rviz_default_plugins)
+Window Geometry:
+  Width: 1000
+  Height: 700

@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<!-- Another car sharing the road. Floats 1 cm above the ground (no gravity) and is
+     moved by the VelocityControl system: publish gz.msgs.Twist on /model/<name>/cmd_vel -->
+<sdf version="1.9">
+  <model name="traffic_car">
+    <link name="body">
+      <gravity>false</gravity>
+      <inertial><mass>1.0</mass>
+        <inertia><ixx>0.01</ixx><iyy>0.01</iyy><izz>0.01</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+      </inertial>
+      <collision name="c"><pose>0 0 0.05 0 0 0</pose>
+        <geometry><box><size>0.24 0.15 0.08</size></box></geometry></collision>
+      <visual name="body"><pose>0 0 0.045 0 0 0</pose>
+        <geometry><box><size>0.24 0.15 0.06</size></box></geometry>
+        <material><ambient>0.1 0.35 0.85 1</ambient><diffuse>0.1 0.35 0.85 1</diffuse></material></visual>
+      <visual name="cabin"><pose>-0.02 0 0.095 0 0 0</pose>
+        <geometry><box><size>0.12 0.13 0.04</size></box></geometry>
+        <material><ambient>0.7 0.85 0.95 1</ambient><diffuse>0.7 0.85 0.95 1</diffuse></material></visual>
+      <visual name="w_fl"><pose>0.07 0.072 0.025 1.5708 0 0</pose>
+        <geometry><cylinder><radius>0.025</radius><length>0.02</length></cylinder></geometry>
+        <material><ambient>0.05 0.05 0.05 1</ambient><diffuse>0.05 0.05 0.05 1</diffuse></material></visual>
+      <visual name="w_fr"><pose>0.07 -0.072 0.025 1.5708 0 0</pose>
+        <geometry><cylinder><radius>0.025</radius><length>0.02</length></cylinder></geometry>
+        <material><ambient>0.05 0.05 0.05 1</ambient><diffuse>0.05 0.05 0.05 1</diffuse></material></visual>
+      <visual name="w_rl"><pose>-0.07 0.072 0.025 1.5708 0 0</pose>
+        <geometry><cylinder><radius>0.025</radius><length>0.02</length></cylinder></geometry>
+        <material><ambient>0.05 0.05 0.05 1</ambient><diffuse>0.05 0.05 0.05 1</diffuse></material></visual>
+      <visual name="w_rr"><pose>-0.07 -0.072 0.025 1.5708 0 0</pose>
+        <geometry><cylinder><radius>0.025</radius><length>0.02</length></cylinder></geometry>
+        <material><ambient>0.05 0.05 0.05 1</ambient><diffuse>0.05 0.05 0.05 1</diffuse></material></visual>
+      <visual name="lights"><pose>0.121 0 0.05 0 0 0</pose>
+        <geometry><box><size>0.002 0.12 0.012</size></box></geometry>
+        <material><ambient>1 1 0.8 1</ambient><diffuse>1 1 0.8 1</diffuse><emissive>1 1 0.7 1</emissive></material></visual>
+    </link>
+    <plugin filename="gz-sim-velocity-control-system" name="gz::sim::systems::VelocityControl"/>
+  </model>
+</sdf>

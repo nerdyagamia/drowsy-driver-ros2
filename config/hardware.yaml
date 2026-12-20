@@ -1,0 +1,19 @@
+# Real-car overrides (loaded after params.yaml by hardware.launch.py)
+lane_change_controller:
+  ros__parameters:
+    cruise_speed: 0.20
+    lane_width: 0.30          # measure the "lanes" on your test track / floor
+    free_threshold: 0.30      # HC-SR04 reading above 30 cm => lane free
+    turn_rate: 0.9
+    autostart: false          # press 's' in the camera window to start driving
+
+motor_mixer:
+  ros__parameters:
+    wheel_separation: 0.156   # m between the wheel centres
+    max_wheel_speed: 0.55     # m/s at PWM 255 - calibrate (see README)
+    min_pwm: 70               # TT motors don't turn below this
+    left_trim: 1.0            # reduce the stronger side so the car drives straight
+    right_trim: 1.0
+    invert_left: false        # flip if a wheel spins backwards
+    invert_right: false
+    cmd_timeout: 0.5
