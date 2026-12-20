@@ -1,7 +1,7 @@
 """ROS 2 node: laptop camera -> drowsiness detection.
 
 Publishes
-  /driver/drowsy        std_msgs/Bool     (latched true until a 'reset' command)
+  /driver/drowsy        std_msgs/Bool     (true while drowsy; clears after `awake_time` s of open eyes)
   /driver/ear           std_msgs/Float32
   /driver/eyes_closed   std_msgs/Bool
   /driver/image         sensor_msgs/Image (annotated, if publish_image)
@@ -53,7 +53,6 @@ class DetectorNode(Node):
         self.create_subscription(String, '/car/blinker', lambda m: setattr(self, 'blinker', m.data), 10)
         self.car_state = ''
         self.blinker = 'off'
-        self.force_drowsy = False
         self.last_drowsy = None
 
         idx = self.get_parameter('camera_index').value
@@ -68,7 +67,6 @@ class DetectorNode(Node):
     def on_cmd(self, msg):
         if msg.data == 'reset':
             self.det.reset()
-            self.force_drowsy = False
         elif msg.data == 'recalibrate':
             self.det.recalibrate()
 
@@ -84,13 +82,13 @@ class DetectorNode(Node):
         if self.get_parameter('mirror').value:
             frame = cv2.flip(frame, 1)
         s = self.det.process(frame)
-        if self.force_drowsy and not s.drowsy:
-            s.drowsy, s.reason = True, 'manual test (d key)'
         drowsy = bool(s.drowsy)
         if drowsy != self.last_drowsy:
             self.pub_drowsy.publish(Bool(data=drowsy))
             if drowsy:
                 self.get_logger().warn(f'DRIVER DROWSY: {s.reason}')
+            elif self.last_drowsy is not None:
+                self.get_logger().info('driver awake again - alarm off')
             self.last_drowsy = drowsy
         self.pub_ear.publish(Float32(data=float(s.ear)))
         self.pub_closed.publish(Bool(data=bool(s.eyes_closed)))
@@ -121,7 +119,7 @@ class DetectorNode(Node):
                 elif k == ord('c'):
                     self.det.recalibrate()
                 elif k == ord('d'):
-                    self.force_drowsy = True
+                    self.det.force_drowsy('manual test (d key)')
         return True
 
     def destroy_node(self):

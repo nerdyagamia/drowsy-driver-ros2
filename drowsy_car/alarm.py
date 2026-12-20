@@ -35,8 +35,11 @@ class Alarm:
                 self.player = cand
                 break
         self._on = False
+        self._gen = 0                     # bumps on every on/off so stale loops exit
+        self._lock = threading.Lock()
         self._thread = None
         self._proc = None
+        self._speech = None
         self.spoken = shutil.which('spd-say') is not None
 
     @property
@@ -44,27 +47,59 @@ class Alarm:
         return self._on
 
     def set(self, on):
-        if on and not self._on:
-            self._on = True
-            self._thread = threading.Thread(target=self._loop, daemon=True)
-            self._thread.start()
-            if self.spoken:
-                subprocess.Popen(['spd-say', '-r', '20', 'Wake up! You are falling asleep. Pulling over.'],
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        elif not on and self._on:
-            self._on = False
-            if self._proc and self._proc.poll() is None:
-                self._proc.terminate()
+        on = bool(on)
+        with self._lock:
+            if on == self._on:
+                return
+            self._on = on
+            self._gen += 1
+            gen = self._gen
+            if on:
+                self._thread = threading.Thread(target=self._loop, args=(gen,), daemon=True)
+                self._thread.start()
+                if self.spoken:
+                    self._speech = subprocess.Popen(
+                        ['spd-say', '-w', '-r', '20', 'Wake up! You are falling asleep. Pulling over.'],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return
+            # off: stop the beeps and the spoken warning immediately
+            self._kill(self._proc)
+            self._proc = None
+            if self._speech is not None:
+                self._kill(self._speech)
+                self._speech = None
+                try:                      # cancel what speech-dispatcher is still saying
+                    subprocess.Popen(['spd-say', '-C'], stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+                except OSError:
+                    pass
 
-    def _loop(self):
-        while self._on:
-            if self.player is None:
+    @staticmethod
+    def _kill(proc):
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+    def _loop(self, gen):
+        wait = threading.Event()
+        while True:
+            with self._lock:
+                if gen != self._gen:
+                    return
+                if self.player is not None:
+                    self._proc = subprocess.Popen(self.player + [self.path],
+                                                  stdout=subprocess.DEVNULL,
+                                                  stderr=subprocess.DEVNULL)
+                    proc = self._proc
+                else:
+                    proc = None
+            if proc is None:
                 print('\a', end='', flush=True)
-                threading.Event().wait(0.5)
-                continue
-            self._proc = subprocess.Popen(self.player + [self.path],
-                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self._proc.wait()
+                wait.wait(0.5)
+            else:
+                proc.wait()
 
     def close(self):
         self.set(False)

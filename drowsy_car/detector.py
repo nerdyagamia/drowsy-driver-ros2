@@ -9,6 +9,9 @@ Pipeline per frame:
   5. Temporal logic: eyes closed continuously for `closed_time` seconds,
      or PERCLOS (fraction of closed frames in a window) too high, or the face
      disappearing for `no_face_time` (head dropped) => DROWSY.
+  6. Wake-up: once drowsy, if the face is visible with the eyes OPEN
+     continuously for `awake_time` seconds, the driver is awake again =>
+     drowsy clears (and with it the alarm); dozing off again re-triggers.
 
 The EAR threshold is calibrated per person during the first seconds
 (keep your eyes open and look at the camera).
@@ -136,6 +139,7 @@ class DetectorParams:
     classifier_weight: float = 0.5
     face_confidence: float = 0.55
     smoothing: float = 0.5            # EMA factor for EAR
+    awake_time: float = 2.0           # s of open eyes (face visible) after drowsy => awake again
 
 
 @dataclass
@@ -162,19 +166,22 @@ class DetectorState:
 
 
 class DrowsinessDetector:
-    def __init__(self, params=None, model_dir=None):
+    def __init__(self, params=None, model_dir=None, load_models=True):
         self.p = params or DetectorParams()
+        self.s = DetectorState(ear_threshold=self.p.default_ear_threshold)
+        self.classifier = None
+        self.reset()
+        self.recalibrate()
+        if not load_models:               # temporal logic only (unit tests)
+            return
         md = model_dir or default_model_dir()
         self.net = cv2.dnn.readNetFromCaffe(os.path.join(md, 'deploy.prototxt'),
                                             os.path.join(md, 'res10.caffemodel'))
         self.facemark = cv2.face.createFacemarkLBF()
         self.facemark.loadModel(landmark_model_path(md))
-        self.classifier = None
         clf_path = os.path.join(md, 'eye_state_svm.xml')
         if self.p.use_classifier and os.path.isfile(clf_path):
             self.classifier = EyeStateClassifier(clf_path)
-        self.s = DetectorState(ear_threshold=self.p.default_ear_threshold)
-        self.reset()
 
     # ------------------------------------------------------------------ control
     def reset(self):
@@ -188,6 +195,16 @@ class DrowsinessDetector:
         self._history = deque()           # (t, closed)
         self._ear_ema = None
         self._last_t = None
+        self._open_since = None           # eyes open since (while drowsy) -> wake-up
+        self._awake_at = None             # time the driver was last detected awake again
+        self._t_now = None                # time of the last update_temporal()
+
+    def force_drowsy(self, reason='manual test (d key)'):
+        """Declare drowsiness now (test key); clears through the normal wake-up logic."""
+        if not self.s.drowsy:
+            self.s.drowsy, self.s.reason = True, reason
+            self._open_since = None
+            self._awake_at = None
 
     def recalibrate(self):
         self.s.calibrated = False
@@ -230,8 +247,8 @@ class DrowsinessDetector:
         s.landmarks = None
         closed = False
 
+        measured = False                  # eyes actually measured on this frame
         if s.face:
-            self._noface_since = None
             ok, lms = self.facemark.fit(frame, np.array([box]))
             if ok:
                 pts = lms[0][0]
@@ -273,6 +290,7 @@ class DrowsinessDetector:
                         score = (1 - wgt) * ear_vote + wgt * s.clf_score
                 s.closed_score = score
                 closed = score > 0.5 and s.calibrated
+                measured = True
 
                 # ---- yawns
                 if s.mar > self.p.mar_threshold:
@@ -288,8 +306,21 @@ class DrowsinessDetector:
                     s.yawning = False
         else:
             s.yawning = False
-            if self._noface_since is None:
-                self._noface_since = now
+        return self.update_temporal(now, s.face, closed, measured)
+
+    def update_temporal(self, now, face, closed, measured=None):
+        """Temporal decision from per-frame observations (no image needed).
+
+        face: a face was detected; closed: eyes judged closed on this frame;
+        measured: the eyes were actually measured (landmarks found), defaults to `face`.
+        """
+        s = self.s
+        measured = face if measured is None else measured
+        self._t_now = now
+        if face:
+            self._noface_since = None
+        elif self._noface_since is None:
+            self._noface_since = now
 
         # ---- continuous closure
         s.eyes_closed = closed
@@ -302,7 +333,7 @@ class DrowsinessDetector:
             s.closed_duration = 0.0
 
         # ---- PERCLOS (only frames where a face was measured)
-        if s.face and s.calibrated:
+        if face and s.calibrated:
             self._history.append((now, closed))
         while self._history and now - self._history[0][0] > self.p.perclos_window:
             self._history.popleft()
@@ -311,8 +342,26 @@ class DrowsinessDetector:
         else:
             s.perclos = 0.0
 
-        # ---- decision (latched until reset())
-        if not s.drowsy and s.calibrated:
+        # ---- wake-up: eyes open continuously for awake_time => un-latch
+        if s.drowsy:
+            if face and measured and s.calibrated and not closed:
+                if self._open_since is None:
+                    self._open_since = now
+                if now - self._open_since >= self.p.awake_time:
+                    s.drowsy, s.reason = False, 'driver awake'
+                    self._awake_at = now
+                    self._open_since = None
+                    self._closed_since = None
+                    self._noface_since = None
+                    self._history.clear()     # old closures must not re-trigger at once
+                    s.closed_duration = 0.0
+                    s.perclos = 0.0
+            else:
+                self._open_since = None
+            return s
+
+        # ---- decision (latched until the driver is awake again, or reset())
+        if s.calibrated:
             if s.closed_duration >= self.p.closed_time:
                 s.drowsy, s.reason = True, f'eyes closed {s.closed_duration:.1f}s'
             elif s.perclos >= self.p.perclos_threshold:
@@ -320,7 +369,16 @@ class DrowsinessDetector:
             elif (self.p.no_face_is_drowsy and self._noface_since is not None
                   and now - self._noface_since >= self.p.no_face_time):
                 s.drowsy, s.reason = True, 'head down / face lost'
+            if s.drowsy:
+                self._open_since = None
+                self._awake_at = None
         return s
+
+    def awake_progress(self):
+        """0..1 progress of the wake-up timer while drowsy."""
+        if not self.s.drowsy or self._open_since is None or self._t_now is None:
+            return 0.0
+        return min((self._t_now - self._open_since) / max(self.p.awake_time, 1e-3), 1.0)
 
     # ------------------------------------------------------------------ drawing
     def draw(self, frame, extra_lines=(), car_state=None, blinker='off', blink_on=False):
@@ -376,4 +434,10 @@ class DrowsinessDetector:
                 cv2.rectangle(out, (0, 0), (w - 1, h - 1), (0, 0, 255), 12)
             txt('WAKE UP!', w // 2 - 120, h // 2, (0, 0, 255), 1.6, 4)
             txt(s.reason, w // 2 - 110, h // 2 + 36, (0, 0, 255), 0.7, 2)
+            prog = self.awake_progress()
+            if prog > 0.0:
+                txt(f'eyes open - waking up {prog * 100:.0f}%', w // 2 - 120, h // 2 + 66, (0, 255, 0), 0.6, 2)
+        elif (self._awake_at is not None and self._t_now is not None
+              and self._t_now - self._awake_at < 3.0):
+            txt('DRIVER AWAKE - alarm off', w // 2 - 170, h // 2, (0, 255, 0), 1.0, 3)
         return out

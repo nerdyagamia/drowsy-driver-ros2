@@ -3,7 +3,8 @@
 Subscribes  /driver/drowsy (Bool), /ultrasonic/left, /ultrasonic/right (sensor_msgs/Range),
             /car/command (String: start | reset | stop)
 Publishes   /cmd_vel (Twist), /car/blinker (String off|left|right|hazard),
-            /car/alarm (Bool), /car/state (String)
+            /car/alarm (Bool: follows /driver/drowsy, so it stops when the driver wakes up),
+            /car/state (String)
 Identical in simulation and on the real car - only the sonar/motor backends differ.
 """
 import math

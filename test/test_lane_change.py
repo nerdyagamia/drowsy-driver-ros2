@@ -4,11 +4,12 @@ import math
 import pytest
 
 from drowsy_car.lane_change import LaneChangeLogic, LaneChangeParams
-from drowsy_car.standalone_sim import World
+from drowsy_car.standalone_sim import CAR_L, LANE, World
 
 
 class PacedWorld(World):
-    """Traffic that always stays exactly alongside the ego car."""
+    """Traffic that never pulls away: it stays at its spawn offset (slightly ahead of
+    the ego, inside the 45-degree front-corner sonar beams)."""
     def step(self, v, w, dt):
         super().step(v, w, dt)
         for k in self.tx:
@@ -51,9 +52,31 @@ def test_pulls_over_to_free_lane(left_car, right_car, expected_y, side):
 
 def test_both_blocked_waits_then_merges_behind_traffic():
     logic, world, states = run(True, True, seconds=60.0)
-    assert states[:3] == ['CRUISE', 'WAIT_GAP', 'SIGNAL']
-    assert logic.state == 'STOPPED'
+    # no SIGNAL <-> WAIT_GAP chatter when the overtaking car leaves the beam
+    assert states == ['CRUISE', 'WAIT_GAP', 'SIGNAL', 'LANE_CHANGE', 'STOPPING', 'STOPPED']
     assert abs(abs(world.y) - 0.5) < 0.05
+    # merged BEHIND the car that passed, not into its side
+    k = logic.target
+    assert world.tx[k] - CAR_L / 2 > world.x + 0.13 + 0.3, (world.tx[k], world.x)
+
+
+def test_sensor_geometry():
+    """45-degree front-corner beams: barrier beyond a free lane reads free, a car in the
+    adjacent lane ~0.3-0.8 m ahead reads blocked, a car exactly alongside is not seen."""
+    logic = LaneChangeLogic(LaneChangeParams())
+    world = World(logic.p.cruise_speed)
+    world.traffic['left'][2] = world.traffic['right'][2] = False
+    for side in ('left', 'right'):
+        d = world.sonar(side)[0]
+        assert d > logic.p.free_threshold + 0.1 and logic.side_free(d, 0.0), (side, d)
+    world.traffic['left'][2] = True
+    for off in (0.3, 0.5, 0.7, 0.8):
+        world.tx['left'] = off
+        d = world.sonar('left')[0]
+        assert not logic.side_free(d, 0.0), (off, d)
+    world.tx['left'] = 0.0                    # blind spot of forward-angled sensors
+    assert logic.side_free(world.sonar('left')[0], 0.0)
+    assert world.traffic['left'][0] == LANE
 
 
 def test_no_free_lane_stops_in_lane():

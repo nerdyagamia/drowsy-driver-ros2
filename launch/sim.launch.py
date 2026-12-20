@@ -1,6 +1,6 @@
 """Full simulation: Gazebo kit car + highway + traffic, real laptop camera, ROS 2 logic.
 
-  ros2 launch drowsy_car sim.launch.py                 # car in LEFT lane -> pulls over right
+  ros2 launch drowsy_car sim.launch.py                 # car ahead in LEFT lane -> pulls over right
   ros2 launch drowsy_car sim.launch.py traffic:=right  # pulls over left
   ros2 launch drowsy_car sim.launch.py traffic:=both   # no free lane -> stops in lane, hazards
   ros2 launch drowsy_car sim.launch.py traffic:=none rviz:=true
@@ -18,7 +18,10 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
 PKG = 'drowsy_car'
-TRAFFIC = {'left': ('traffic_left', 0.05, 0.5), 'right': ('traffic_right', -0.10, -0.5)}
+# (name, x, y): the HC-SR04s sit on the front corners aimed 45 deg forward-outward, so they
+# see the side of a car in the next lane when it is ~0.3-0.8 m AHEAD of the ego (a car exactly
+# alongside is in their blind spot). Same offsets as standalone_sim.TRAFFIC_X.
+TRAFFIC = {'left': ('traffic_left', 0.50, 0.5), 'right': ('traffic_right', 0.45, -0.5)}
 
 
 def spawn_traffic(context):

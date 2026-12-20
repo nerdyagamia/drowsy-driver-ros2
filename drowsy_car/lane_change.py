@@ -9,11 +9,14 @@ States
   LANE_CHANGE open-loop S-curve (two opposite constant-curvature arcs) that moves the
               car sideways by exactly `lane_width` (on hardware: calibrate speeds!)
   STOPPING    decelerate to standstill, hazards on
-  STOPPED     standing still, hazards + alarm until the driver resets
+  STOPPED     standing still with hazards until the driver resets
   ESTOP       manual emergency stop
 
-The sonar readings are distances in metres measured sideways from each side of
-the car; a lane is considered free when its reading is > `free_threshold` (or no
+The alarm follows the CURRENT drowsy input (it stops as soon as the driver is
+awake again), but a pull-over that has started always continues to STOPPED.
+
+The sonar readings are distances in metres along the two front-corner beams
+(angled 45 deg forward-outward); a lane is considered free when its reading is > `free_threshold` (or no
 echo at all) and the reading is fresh.
 """
 import math
@@ -25,7 +28,7 @@ class LaneChangeParams:
     cruise_speed: float = 0.25        # m/s
     lane_width: float = 0.50          # m (lateral displacement of the manoeuvre)
     turn_rate: float = 0.6            # rad/s used for the S-curve
-    free_threshold: float = 0.45      # m: side distance above this => lane free
+    free_threshold: float = 0.90      # m along the 45-deg beam (~0.64 m sideways) above this => lane free
     signal_time: float = 2.0          # s blinker before moving over
     gap_timeout: float = 6.0          # s waiting for a gap before stopping in lane
     wait_speed_factor: float = 0.6    # slow down while waiting for a gap
@@ -99,9 +102,9 @@ class LaneChangeLogic:
         lf = self.side_free(*left)
         rf = self.side_free(*right)
 
+        self.alarm = bool(drowsy)              # sound only while the driver is drowsy
         if drowsy and not self.drowsy and self.state == 'CRUISE':
-            self.drowsy = True
-            self.alarm = True
+            self.drowsy = True                 # latched: manoeuvre is never cancelled
             side = self.choose_side(lf, rf)
             if side:
                 self.target = side
@@ -110,8 +113,6 @@ class LaneChangeLogic:
             else:
                 self.blinker = 'hazard'
                 self._go('WAIT_GAP')
-        elif drowsy and self.state == 'IDLE':
-            self.alarm = True                  # warn even when parked
 
         st = self.state
         if st == 'IDLE':

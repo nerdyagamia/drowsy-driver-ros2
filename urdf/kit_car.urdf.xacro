@@ -2,8 +2,9 @@
 <!--
   "Arduino smart car kit" look-alike: clear acrylic double deck chassis, two yellow
   TT gear motors, rubber wheels, front ball caster, ESP32 DevKit, red L298N motor
-  driver with heatsink, 2x18650 battery holder, two HC-SR04 ultrasonic sensors
-  facing LEFT and RIGHT, four orange blinker LEDs and a buzzer.
+  driver with heatsink, 2x18650 battery holder, two HC-SR04 ultrasonic sensors on the
+  FRONT corners angled 45 deg forward-outward ( /   \ seen from above), four orange
+  blinker LEDs and a buzzer.
   Dimensions in metres, approximately those of the real kit.
 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="drowsy_car">
@@ -71,8 +72,8 @@
     <visual><origin xyz="0.02 0 ${deck2_z}"/>
       <geometry><box size="${plate_l*0.9} ${plate_w} ${plate_t}"/></geometry><material name="acrylic"/></visual>
     <!-- brass standoffs -->
-    <xacro:standoff x="0.11" y="0.055"/>
-    <xacro:standoff x="0.11" y="-0.055"/>
+    <xacro:standoff x="0.095" y="0.05"/>     <!-- moved back: clear of the corner sonars -->
+    <xacro:standoff x="0.095" y="-0.05"/>
     <xacro:standoff x="-0.06" y="0.055"/>
     <xacro:standoff x="-0.06" y="-0.055"/>
     <!-- TT gear motors (yellow) under the lower deck -->
@@ -117,8 +118,11 @@
     <origin xyz="0.08 0.03 ${deck2_z+0.006}"/></joint>
 
   <!-- ===================== HC-SR04 ultrasonic sensors ===================== -->
-  <!-- sensor frame: x axis points outwards (REP-103 for sensor_msgs/Range) -->
-  <xacro:macro name="hcsr04" params="side y yaw">
+  <!-- sensor frame: x axis points outwards (REP-103 for sensor_msgs/Range).
+       Mounted on the front corners of the lower deck, yawed +-45 deg: the beams look
+       forward-left / forward-right ( /   \ ), so a reading d is measured along the
+       diagonal, i.e. lateral distance ~= 0.707 d. -->
+  <xacro:macro name="hcsr04" params="side x y yaw">
     <link name="sonar_${side}_link">
       <visual><geometry><box size="0.002 0.045 0.02"/></geometry><material name="sonar_blue"/></visual>
       <visual><origin xyz="0.007 0.013 0" rpy="0 ${pi/2} 0"/>
@@ -132,7 +136,7 @@
     </link>
     <joint name="sonar_${side}_joint" type="fixed">
       <parent link="base_link"/><child link="sonar_${side}_link"/>
-      <origin xyz="0.04 ${y} ${deck1_z+0.016}" rpy="0 0 ${yaw}"/>
+      <origin xyz="${x} ${y} ${deck1_z+0.016}" rpy="0 0 ${yaw}"/>
     </joint>
     <gazebo reference="sonar_${side}_link">
       <sensor name="sonar_${side}" type="gpu_lidar">
@@ -147,8 +151,10 @@
             <!-- HC-SR04: ~15 deg cone -->
             <horizontal><samples>9</samples><resolution>1</resolution>
               <min_angle>-0.13</min_angle><max_angle>0.13</max_angle></horizontal>
+            <!-- kept narrow vertically: the sensor sits ~6 cm above the road, a ray
+                 0.1 rad down would hit the ground at 0.6 m and read "blocked" -->
             <vertical><samples>3</samples><resolution>1</resolution>
-              <min_angle>-0.1</min_angle><max_angle>0.1</max_angle></vertical>
+              <min_angle>-0.04</min_angle><max_angle>0.04</max_angle></vertical>
           </scan>
           <range><min>0.02</min><max>4.0</max><resolution>0.003</resolution></range>
           <noise><type>gaussian</type><mean>0</mean><stddev>0.004</stddev></noise>
@@ -156,8 +162,10 @@
       </sensor>
     </gazebo>
   </xacro:macro>
-  <xacro:hcsr04 side="left" y="${plate_w/2+0.001}" yaw="${pi/2}"/>
-  <xacro:hcsr04 side="right" y="${-plate_w/2-0.001}" yaw="${-pi/2}"/>
+  <!-- front-left: aims forward-left (+45 deg), front-right: forward-right (-45 deg).
+       Beam origin (transducer face) ends up at about (0.122, +-0.058). -->
+  <xacro:hcsr04 side="left" x="0.112" y="0.048" yaw="${pi/4}"/>
+  <xacro:hcsr04 side="right" x="0.112" y="-0.048" yaw="${-pi/4}"/>
 
   <!-- ===================== blinker LEDs ===================== -->
   <xacro:macro name="blinker" params="name x y">
@@ -169,8 +177,8 @@
       <origin xyz="${x} ${y} ${deck1_z+0.006}"/>
     </joint>
   </xacro:macro>
-  <xacro:blinker name="front_left" x="0.125" y="0.055"/>
-  <xacro:blinker name="front_right" x="0.125" y="-0.055"/>
+  <xacro:blinker name="front_left" x="0.127" y="0.018"/>    <!-- inboard of the corner sonar -->
+  <xacro:blinker name="front_right" x="0.127" y="-0.018"/>
   <xacro:blinker name="rear_left" x="-0.085" y="0.055"/>
   <xacro:blinker name="rear_right" x="-0.085" y="-0.055"/>
 

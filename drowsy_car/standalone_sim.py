@@ -29,7 +29,13 @@ from drowsy_car.lane_change import LaneChangeLogic, LaneChangeParams  # noqa: E4
 LANE = 0.5
 BARRIER_Y = 0.93          # inner face of the side barriers
 CAR_L, CAR_W = 0.22, 0.16
-SONAR_X, SONAR_Y = 0.04, 0.066 + 0.014
+# HC-SR04s on the front corners, angled 45 deg forward-outward ( /   \ ): beam origin
+# (transducer face) in base_link and beam yaw, same as urdf/kit_car.urdf.xacro
+SONAR_X, SONAR_Y = 0.122, 0.058
+SONAR_YAW = math.pi / 4
+# traffic spawn offsets (x ahead of the ego, m): inside the diagonal beams, which see the
+# side of a car in the adjacent lane between ~0.3 and ~0.7 m ahead (same as sim.launch.py)
+TRAFFIC_X = {'left': 0.50, 'right': 0.45}
 PPM = 230                 # pixels per metre in the top view
 VIEW_W, VIEW_H = 640, 480
 
@@ -58,7 +64,7 @@ class World:
     def reset(self):
         self.x, self.y, self.th = 0.0, 0.0, 0.0
         # traffic: [lane_y, x_offset_from_ego_at_start, enabled]
-        self.traffic = {'left': [LANE, 0.05, True], 'right': [-LANE, -0.1, False]}
+        self.traffic = {'left': [LANE, TRAFFIC_X['left'], True], 'right': [-LANE, TRAFFIC_X['right'], False]}
         self.tx = {k: v[1] for k, v in self.traffic.items()}
         self.traffic_moving = False
 
@@ -87,7 +93,7 @@ class World:
         best = math.inf
         rays = []
         for a in np.linspace(-0.13, 0.13, 9):
-            ang = self.th + s * math.pi / 2 + a
+            ang = self.th + s * SONAR_YAW + a
             dx, dy = math.cos(ang), math.sin(ang)
             d = min(ray_box(ox, oy, dx, dy, b) for b in self.boxes())
             d = d if d <= 4.0 else math.inf
@@ -162,10 +168,14 @@ def draw_world(world, logic, sonars, blink_on):
     rect(0.036, -0.008, 0.054, 0.008, (200, 200, 200))        # ESP32 module
     rect(-0.093, -0.021, -0.016, 0.021, (30, 30, 30))         # battery
     rect(0.07, -0.02, 0.11, 0.02, (30, 30, 200))              # L298N
-    rect(0.03, 0.058, 0.05, 0.068, (190, 70, 15))             # sonar L
-    rect(0.03, -0.068, 0.05, -0.058, (190, 70, 15))           # sonar R
-    for side, (bx, by) in (('left', (0.125, 0.055)), ('left', (-0.085, 0.055)),
-                           ('right', (0.125, -0.055)), ('right', (-0.085, -0.055))):
+    for sy in (1, -1):                                         # sonars on the front corners, 45 deg
+        ux, uy = math.cos(sy * SONAR_YAW), math.sin(sy * SONAR_YAW)   # beam direction
+        bx, by = SONAR_X - 0.012 * ux, sy * SONAR_Y - 0.012 * uy      # board centre
+        poly([(bx + a * ux - b * uy, by + a * uy + b * ux)
+              for a, b in ((-0.004, -0.0225), (0.012, -0.0225), (0.012, 0.0225), (-0.004, 0.0225))],
+             (190, 70, 15))
+    for side, (bx, by) in (('left', (0.127, 0.018)), ('left', (-0.085, 0.055)),
+                           ('right', (0.127, -0.018)), ('right', (-0.085, -0.055))):
         on = blink_on and logic.blinker in (side, 'hazard')
         p = px(world.x + bx * c - by * s, world.y + bx * s + by * c)
         cv2.circle(img, p, 6 if on else 3, (0, 165, 255) if on else (0, 70, 120), -1, cv2.LINE_AA)
@@ -194,7 +204,6 @@ def main():
     cap = cv2.VideoCapture(args.camera, cv2.CAP_V4L2)
     if not cap.isOpened():
         raise SystemExit(f'cannot open camera {args.camera}')
-    force = False
     started_once = False
     last = time.monotonic()
     while True:
@@ -206,8 +215,6 @@ def main():
         now = time.monotonic()
         dt, last = min(now - last, 0.1), now
         s = det.process(frame, now)
-        if force and not s.drowsy:
-            s.drowsy, s.reason = True, 'manual test (d key)'
         if s.calibrated and not started_once:         # auto start after calibration
             logic.start()
             started_once = True
@@ -233,7 +240,6 @@ def main():
             logic.start()
         elif k == ord('r'):
             det.reset()
-            force = False
             logic.reset(start=False)
             world.reset()
             started_once = False
@@ -242,7 +248,7 @@ def main():
         elif k == ord('c'):
             det.recalibrate()
         elif k == ord('d'):
-            force = True
+            det.force_drowsy('manual test (d key)')
         elif k in (ord('1'), ord('2')):
             key = 'left' if k == ord('1') else 'right'
             world.traffic[key][2] = not world.traffic[key][2]
