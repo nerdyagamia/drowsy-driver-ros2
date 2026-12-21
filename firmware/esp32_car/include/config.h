@@ -1,22 +1,29 @@
 #pragma once
-// ===================== pins (ESP32 DevKit v1, 30/38 pin) =====================
-// L298N motor driver (remove the ENA/ENB jumpers). L298N inputs accept 3.3 V logic.
-#define PIN_ENA 25   // PWM left motor
+// ===================== pins =====================
+// Matches the car as it is actually wired (NodeMCU ESP-32S 38-pin, see the wiring
+// diagram in the README). Same pins as the team's non-ROS Arduino firmware.
+// L298N motor driver (ENA/ENB jumpers removed). L298N inputs accept 3.3 V logic.
+#define PIN_ENA 25   // PWM  left motors  (OUT1/OUT2, front+rear in parallel)
 #define PIN_IN1 26
 #define PIN_IN2 27
-#define PIN_ENB 32   // PWM right motor
+#define PIN_ENB 32   // PWM  right motors (OUT3/OUT4, front+rear in parallel)
 #define PIN_IN3 14
-#define PIN_IN4 13
-// HC-SR04: powered from 5 V, so ECHO is 5 V -> use a divider (1k + 2k) into the ESP32!
-#define PIN_TRIG_L 18
-#define PIN_ECHO_L 19
-#define PIN_TRIG_R 22
-#define PIN_ECHO_R 23
-// blinkers, buzzer, status LED
+#define PIN_IN4 33
+// HC-SR04 at the rear. ECHO goes to the input-only pins 35 / 39 ("SN" on the board).
+// The sensor is powered from 5 V, so ECHO is 5 V: put a divider on each ECHO wire
+// (ECHO -> 1k -> GPIO, GPIO -> 2k -> GND). The ESP32 is a 3.3 V part.
+#define PIN_TRIG_L 19
+#define PIN_ECHO_L 35
+#define PIN_TRIG_R 23
+#define PIN_ECHO_R 39
+// buzzer + status LED
+#define PIN_BUZZER 4
+#define BUZZER_PASSIVE 0    // 0 = active buzzer (beeps by itself on 3.3 V), 1 = passive (needs a tone)
+#define PIN_STATUS_LED 2    // on-board blue LED: on = connected to the micro-ROS agent
+// Blinker LEDs are optional (the car has none yet). Free pins: LED + 220 ohm -> GND.
+// Set to -1 to disable.
 #define PIN_LED_L 16
 #define PIN_LED_R 17
-#define PIN_BUZZER 4
-#define PIN_STATUS_LED 2    // on-board blue LED: on = connected to the micro-ROS agent
 
 // ===================== behaviour =====================
 #define MOTOR_TIMEOUT_MS 500     // stop if no /motors/pwm for this long
@@ -25,11 +32,14 @@
 #define SONAR_MAX_RANGE 4.0f
 #define SONAR_FOV 0.26f          // rad (~15 deg)
 #define BLINK_HALF_MS 330
-#define PWM_FREQ 20000
+#define PWM_FREQ 1000        // the L298N is slow: at 20 kHz most of the power is lost and the motors only hum
 #define PWM_BITS 8
 
 // ===================== WiFi transport (env:wifi only) =====================
-#define WIFI_SSID "your-ssid"
-#define WIFI_PASS "your-password"
-#define AGENT_IP 192, 168, 1, 100   // laptop running the micro-ROS agent
+// Default: the laptop makes a WiFi hotspot (see README) and is then always 10.42.0.1.
+// Using a router/phone hotspot instead? Put that network here and the laptop's IP
+// on it (ip -br addr) in AGENT_IP. The ESP32 only does 2.4 GHz WiFi.
+#define WIFI_SSID "DrowsyCar-ROS"
+#define WIFI_PASS "drowsycar123"
+#define AGENT_IP 10, 42, 0, 1       // laptop running the micro-ROS agent
 #define AGENT_PORT 8888

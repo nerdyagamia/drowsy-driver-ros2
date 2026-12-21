@@ -8,7 +8,9 @@
  *   pub   /ultrasonic/left, /ultrasonic/right   sensor_msgs/Range (best effort, +inf = no echo)
  *
  * Laptop side:  ros2 run micro_ros_agent micro_ros_agent serial --dev /dev/ttyUSB0 -b 115200
+ *               ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888      (WiFi build)
  *               (hardware.launch.py starts it for you)
+ * Pins: include/config.h (L298N 25/26/27 + 32/14/33, sonar TRIG/ECHO 19/35 + 23/39, buzzer 4)
  * Safety: motors stop if /motors/pwm stops arriving for MOTOR_TIMEOUT_MS or the agent is lost.
  */
 #include <Arduino.h>
@@ -50,6 +52,7 @@ static void toneWrite(uint8_t pin, uint8_t ch, uint32_t f) { (void)pin; ledcWrit
 static volatile uint32_t echoStart[2] = {0, 0};
 static volatile uint32_t echoDur[2] = {0, 0};
 static volatile bool echoDone[2] = {false, false};
+static volatile bool inEcho[2] = {false, false};
 static const uint8_t TRIG[2] = {PIN_TRIG_L, PIN_TRIG_R};
 static const uint8_t ECHO[2] = {PIN_ECHO_L, PIN_ECHO_R};
 static uint8_t sonarCur = 0;
@@ -58,14 +61,18 @@ static uint32_t lastMotorCmd = 0;
 static int blinkMode = 0;           // 0 off 1 left 2 right 3 hazard
 static bool buzzerOn = false;
 
-void IRAM_ATTR echoIsrL() {
-  if (digitalRead(PIN_ECHO_L)) echoStart[0] = micros();
-  else { echoDur[0] = micros() - echoStart[0]; echoDone[0] = true; }
+// The edge is checked against the pin level (and the echo state), so a stray edge does not
+// restart or end a measurement. GPIO 36/39 get ~80 ns low glitches while WiFi/ADC power up
+// (ESP32 errata 3.11); the pin is already back high when the ISR reads it, so they are ignored.
+static inline void IRAM_ATTR echoEdge(uint8_t i, uint8_t pin) {
+  bool high = digitalRead(pin);
+  if (high && !inEcho[i]) { echoStart[i] = micros(); inEcho[i] = true; }
+  else if (!high && inEcho[i]) { echoDur[i] = micros() - echoStart[i]; inEcho[i] = false; echoDone[i] = true; }
 }
-void IRAM_ATTR echoIsrR() {
-  if (digitalRead(PIN_ECHO_R)) echoStart[1] = micros();
-  else { echoDur[1] = micros() - echoStart[1]; echoDone[1] = true; }
-}
+void IRAM_ATTR echoIsrL() { echoEdge(0, PIN_ECHO_L); }
+void IRAM_ATTR echoIsrR() { echoEdge(1, PIN_ECHO_R); }
+
+static void ledWrite(int pin, bool on) { if (pin >= 0) digitalWrite(pin, on); }
 
 static void setMotor(uint8_t en, uint8_t ch, uint8_t a, uint8_t b, int pwm) {
   pwm = constrain(pwm, -255, 255);
@@ -186,6 +193,7 @@ static void initMessages() {
 // ------------------------------------------------------------------ sonar (non-blocking)
 static void triggerSonar(uint8_t i) {
   echoDone[i] = false;
+  inEcho[i] = false;
   digitalWrite(TRIG[i], LOW);
   delayMicroseconds(2);
   digitalWrite(TRIG[i], HIGH);
@@ -217,27 +225,43 @@ static void outputsStep() {
   uint32_t now = millis();
   if (now - lastMotorCmd > MOTOR_TIMEOUT_MS) stopMotors();
   bool phase = (now / BLINK_HALF_MS) % 2 == 0;
-  digitalWrite(PIN_LED_L, phase && (blinkMode == 1 || blinkMode == 3));
-  digitalWrite(PIN_LED_R, phase && (blinkMode == 2 || blinkMode == 3));
+  ledWrite(PIN_LED_L, phase && (blinkMode == 1 || blinkMode == 3));
+  ledWrite(PIN_LED_R, phase && (blinkMode == 2 || blinkMode == 3));
   static bool toneOn = false;
   bool want = buzzerOn && ((now / 200) % 2 == 0);       // beep-beep
-  if (want != toneOn) { toneWrite(PIN_BUZZER, CH_BUZ, want ? 2000 : 0); toneOn = want; }
+  if (want != toneOn) {
+#if BUZZER_PASSIVE
+    toneWrite(PIN_BUZZER, CH_BUZ, want ? 2000 : 0);
+#else
+    digitalWrite(PIN_BUZZER, want);
+#endif
+    toneOn = want;
+  }
   digitalWrite(PIN_STATUS_LED, state == AGENT_CONNECTED);
 }
 
 // ------------------------------------------------------------------ setup / loop
 void setup() {
+  // motors off first (GPIO 14 toggles during boot, so the L298N may twitch until here)
   pinMode(PIN_IN1, OUTPUT); pinMode(PIN_IN2, OUTPUT);
   pinMode(PIN_IN3, OUTPUT); pinMode(PIN_IN4, OUTPUT);
   pwmInit(PIN_ENA, CH_A, PWM_FREQ);
   pwmInit(PIN_ENB, CH_B, PWM_FREQ);
+  stopMotors();
+#if BUZZER_PASSIVE
   pwmInit(PIN_BUZZER, CH_BUZ, 2000);
   toneWrite(PIN_BUZZER, CH_BUZ, 0);
-  stopMotors();
-  for (int i = 0; i < 2; i++) { pinMode(TRIG[i], OUTPUT); pinMode(ECHO[i], INPUT); }
+#else
+  pinMode(PIN_BUZZER, OUTPUT);
+  digitalWrite(PIN_BUZZER, LOW);
+#endif
+  // ECHO pins 35/39 are input-only with no internal pull resistors: the HC-SR04 drives them.
+  for (int i = 0; i < 2; i++) { pinMode(TRIG[i], OUTPUT); digitalWrite(TRIG[i], LOW); pinMode(ECHO[i], INPUT); }
   attachInterrupt(digitalPinToInterrupt(PIN_ECHO_L), echoIsrL, CHANGE);
   attachInterrupt(digitalPinToInterrupt(PIN_ECHO_R), echoIsrR, CHANGE);
-  pinMode(PIN_LED_L, OUTPUT); pinMode(PIN_LED_R, OUTPUT); pinMode(PIN_STATUS_LED, OUTPUT);
+  if (PIN_LED_L >= 0) pinMode(PIN_LED_L, OUTPUT);
+  if (PIN_LED_R >= 0) pinMode(PIN_LED_R, OUTPUT);
+  pinMode(PIN_STATUS_LED, OUTPUT);
 
 #if defined(USE_WIFI)
   IPAddress agent(AGENT_IP);

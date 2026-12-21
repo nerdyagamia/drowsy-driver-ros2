@@ -101,37 +101,64 @@ laptop                                                         ESP32 (micro-ROS 
 The ESP32 only drives outputs and reads the sensors. Speed, trim and direction calibration lives in the
 `motor_mixer` node (ROS parameters), so tuning never needs a reflash.
 
-### Wiring (ESP32 DevKit v1) — pins are set in `firmware/esp32_car/include/config.h`
+### Wiring (NodeMCU ESP-32S, 38 pin) — pins are set in `firmware/esp32_car/include/config.h`
+
+This is how the car is actually wired (the same pins as the team's first, non-ROS Arduino firmware).
 
 | Part | Pin | → ESP32 |
 |---|---|---|
-| L298N | ENA (remove jumper) | GPIO 25 (PWM) |
-| | IN1 / IN2 | GPIO 26 / 27 — left motor on OUT1/OUT2 |
-| | ENB (remove jumper) | GPIO 32 (PWM) |
-| | IN3 / IN4 | GPIO 14 / 13 — right motor on OUT3/OUT4 |
-| | 12V / GND | battery + / battery − **and ESP32 GND (common ground!)** |
-| | 5V out | ESP32 **VIN** (only with the 5V-EN jumper and a battery of 7 V or more) |
-| HC-SR04 left (rear-left corner, aimed 45° backward-left like a mirror) | TRIG / ECHO | GPIO 18 / GPIO 19 **via divider** |
-| HC-SR04 right (rear-right corner, aimed 45° backward-right) | TRIG / ECHO | GPIO 22 / GPIO 23 **via divider** |
-| HC-SR04 VCC | | 5 V (VIN), GND |
-| Left / right blinker LED + 220 Ω | | GPIO 16 / GPIO 17 |
-| Buzzer + | | GPIO 4 |
+| L298N | ENA (jumper removed) | GPIO 25 (PWM) |
+| | IN1 / IN2 | GPIO 26 / 27 — left motors (front + rear in parallel) on OUT1/OUT2 |
+| | ENB (jumper removed) | GPIO 32 (PWM) |
+| | IN3 / IN4 | GPIO 14 / 33 — right motors (front + rear in parallel) on OUT3/OUT4 |
+| | +12V / GND | 3S 18650 pack (11.1–12.6 V) via the switch / battery − **and ESP32 GND (common ground!)** |
+| | +5V out (5V-EN jumper ON) | breadboard + rail → ESP32 **5V/VIN** pin, sonar VCC |
+| HC-SR04 rear-left (rear-left corner, aimed 45° backward-left like a mirror) | TRIG / ECHO | GPIO 19 / GPIO 35 **via divider** |
+| HC-SR04 rear-right (rear-right corner, aimed 45° backward-right) | TRIG / ECHO | GPIO 23 / GPIO 39 ("SN") **via divider** |
+| HC-SR04 VCC / GND | | + rail (5 V) / − rail |
+| Buzzer + / − | | GPIO 4 / GND (active buzzer; set `BUZZER_PASSIVE 1` for a passive one) |
+| Blinker LEDs (optional, not fitted yet) + 220 Ω | | GPIO 16 / GPIO 17 (set to -1 in `config.h` to disable) |
 | On-board LED | | GPIO 2: lit = connected to the agent |
 
-⚠️ **The HC-SR04's ECHO pin outputs 5 V and the ESP32 is a 3.3 V part.** Use a divider on each ECHO:
-ECHO → 1 kΩ → GPIO, and GPIO → 2 kΩ → GND. TRIG can be driven straight from the 3.3 V pin.
+⚠️ **The HC-SR04's ECHO pin outputs 5 V and the ESP32 is a 3.3 V part.** The first wiring sent ECHO straight
+to GPIO 35/39. Add a divider on each ECHO: ECHO → 1 kΩ → GPIO, and GPIO → 2 kΩ → GND. TRIG can be driven
+straight from the ESP32.
+
+⚠️ **Power.** The L298N's 5 V regulator (about 0.5 A) feeds the ESP32, its WiFi and both sonars. When the
+motors start, the battery voltage dips and the ESP32 can brown out and reboot. Symptoms: the car jerks or stops
+for no reason, WiFi drops, the blue LED goes off. Fixes, from cheapest: a 470–1000 µF capacitor across the
++ and − rails next to the ESP32; fully charged cells; best is a small buck converter (LM2596 / MP1584, set to
+5 V) from the battery straight to the ESP32 5V pin. A full 3S pack is 12.6 V, which is right at the limit
+for keeping the 5V-EN jumper on.
+
+**For the lane change, the sonars must look sideways-back, not straight back.** Mount them on the rear corners
+angled about 45° outward, like side mirrors. Pointing straight back, they only see the floor or a car directly
+behind you, never one in the next lane.
 
 ### Flash the firmware (PlatformIO)
 ```bash
-pip install --user platformio      # or the PlatformIO extension in VS Code
+python3 -m venv ~/.platformio/penv && ~/.platformio/penv/bin/pip install platformio   # once
 cd ~/ros2_ws/src/drowsy_car/firmware/esp32_car
-pio run -e serial -t upload         # USB serial transport
+~/.platformio/penv/bin/pio run -e serial -t upload    # USB serial transport
+~/.platformio/penv/bin/pio run -e wifi -t upload      # WiFi transport (edit include/config.h first)
 ```
 Build in a terminal **without ROS sourced**: micro_ros_platformio compiles its own micro-ROS library, and a
-sourced ROS environment breaks that build. The first build takes several minutes.
+sourced ROS environment breaks that build. The first build takes several minutes. If the upload hangs at
+`Connecting....`, hold the board's **BOOT** button until it starts writing. Turn the battery off while
+flashing over USB, or lift the car's wheels off the floor.
 
-For WiFi, set `WIFI_SSID`, `WIFI_PASS` and `AGENT_IP` (your laptop's IP) in `include/config.h`, then run
-`pio run -e wifi -t upload`.
+### WiFi (the car and the laptop talk over WiFi, no cable)
+The ESP32 joins a WiFi network and sends UDP to the micro-ROS agent on the laptop (port 8888).
+The easiest setup is to let **the laptop make the hotspot**: then the laptop is always `10.42.0.1`, which is
+already the default in `config.h`.
+1. Flash the WiFi build once over USB: `pio run -e wifi -t upload` (SSID `DrowsyCar-ROS`,
+   password `drowsycar123`, agent `10.42.0.1`; change them in `include/config.h` and `scripts/wifi_hotspot.sh`
+   together).
+2. On the laptop: `./scripts/wifi_hotspot.sh` (the laptop's WiFi becomes the hotspot; use ethernet for internet).
+3. If the firewall is on, allow the agent once: `sudo ufw allow 8888/udp`.
+4. `ros2 launch drowsy_car hardware.launch.py transport:=udp`, then switch the car on. Unplug the USB.
+Using a router or phone hotspot instead: put its SSID/password in `config.h` and the laptop's IP on that network
+(`ip -br addr`) in `AGENT_IP`, then reflash. Laptop and car must be on the same 2.4 GHz network.
 
 ### Run
 ```bash
@@ -190,4 +217,5 @@ firmware/esp32_car/           PlatformIO micro-ROS firmware
 urdf/kit_car.urdf.xacro       kit-car look-alike (Gazebo + RViz)
 worlds/gen_highway.py         generates worlds/highway.sdf
 scripts/setup_microros_agent.sh
+scripts/wifi_hotspot.sh       laptop WiFi hotspot for the ESP32 (WiFi build)
 ```
