@@ -31,6 +31,7 @@ class ControllerNode(Node):
         self.declare_parameter('autostart', False)
         self.declare_parameter('autostart_delay', 6.0)
         self.logic = LaneChangeLogic(lp)
+        self.add_on_set_parameters_callback(self.on_params)
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub_cmd = self.create_publisher(Twist, '/cmd_vel', 10)
@@ -51,6 +52,19 @@ class ControllerNode(Node):
         self.create_timer(1.0 / self.get_parameter('rate').value, self.tick)
         self.get_logger().info(
             f'ready: cruise {lp.cruise_speed} m/s, lane {lp.lane_width} m, free if side > {lp.free_threshold} m')
+
+    def on_params(self, params):
+        """Live tuning: ros2 param set /lane_change_controller cruise_speed 0.1"""
+        from rcl_interfaces.msg import SetParametersResult
+        lp = self.logic.p
+        for prm in params:
+            if hasattr(lp, prm.name):
+                try:
+                    setattr(lp, prm.name, type(getattr(lp, prm.name))(prm.value))
+                except (TypeError, ValueError):
+                    return SetParametersResult(successful=False, reason=f'bad value for {prm.name}')
+                self.get_logger().info(f'{prm.name} = {prm.value}')
+        return SetParametersResult(successful=True)
 
     def now(self):
         return self.get_clock().now().nanoseconds * 1e-9

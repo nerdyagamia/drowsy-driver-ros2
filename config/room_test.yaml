@@ -1,0 +1,16 @@
+# Small-room test profile: slow, short and sharp lane change, quick stop, fast sensor response.
+#   ros2 launch drowsy_car hardware.launch.py transport:=udp profile:=room
+# Loaded after params.yaml and hardware.yaml, so it only overrides what is here.
+# Back to normal: launch without profile:=room. Everything can also be tuned live, e.g.
+#   ros2 param set /lane_change_controller cruise_speed 0.08
+lane_change_controller:
+  ros__parameters:
+    cruise_speed: 0.12        # m/s (normal 0.20). Too slow to move? raise it or motor_mixer min_pwm
+    lane_width: 0.25          # m sideways (normal 0.30)
+    turn_rate: 1.5            # rad/s: sharp S-curve, about 125 deg per arc at 0.12 m/s (normal 0.9)
+    signal_time: 0.5          # s blinker before moving over (normal 2.0)
+    decel: 0.6                # m/s^2: stops in ~0.2 s (normal 0.08 = gentle ~2.5 s)
+    blind_spot_hold: 0.5      # s a side stays blocked after the obstacle leaves (normal 4.0)
+    gap_timeout: 5.0          # s waiting for a gap before stopping in lane (normal 12)
+    free_threshold: 0.40      # m: a hand/box closer than this on a side = BLOCKED
+    sensor_timeout: 0.6

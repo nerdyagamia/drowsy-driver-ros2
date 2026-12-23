@@ -1,0 +1,17 @@
+# Fast-turn profile: about twice as quick as room_test.yaml, both turning out and straightening up.
+#   ros2 launch drowsy_car hardware.launch.py transport:=udp profile:=fast
+# Loaded after params.yaml and hardware.yaml (room_test.yaml is NOT loaded).
+# turn_rate, cruise_speed and lane_width belong together: raising turn_rate alone makes each
+# arc longer in degrees (up to 180), so the car would spin around instead of changing lane.
+lane_change_controller:
+  ros__parameters:
+    cruise_speed: 0.20        # m/s (room 0.12)
+    lane_width: 0.20          # m sideways (room 0.25)
+    turn_rate: 3.0            # rad/s (room 1.5): fast enough that the inner wheels run backwards
+    straighten_gain: 1.0      # straightening half: raise (1.2, 1.4) if the car stays crooked, lower if it over-corrects
+    signal_time: 0.5          # s blinker before moving over
+    decel: 1.0                # m/s^2: stops in ~0.2 s
+    blind_spot_hold: 0.5      # s a side stays blocked after the obstacle leaves
+    gap_timeout: 5.0          # s waiting for a gap before stopping in lane
+    free_threshold: 0.40      # m: closer than this on a side = BLOCKED
+    sensor_timeout: 0.6

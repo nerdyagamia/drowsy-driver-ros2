@@ -112,3 +112,21 @@ def test_stale_sensors_are_unsafe():
     assert not logic.side_free(2.0, 5.0)
     assert logic.side_free(math.inf, 0.0)
     assert not logic.side_free(0.2, 0.0)
+
+
+def test_straighten_gain_only_lengthens_second_arc():
+    def arcs(gain):
+        logic = LaneChangeLogic(LaneChangeParams(straighten_gain=gain))
+        logic.start()
+        first = second = 0
+        for _ in range(4000):
+            _, w = logic.update(0.01, True, (0.1, 0.0), (math.inf, 0.0))
+            first += w < 0          # moving right: first arc turns right
+            second += w > 0
+            if logic.state == 'STOPPED':
+                break
+        return first, second
+    f1, s1 = arcs(1.0)
+    f2, s2 = arcs(1.4)
+    assert abs(f1 - s1) <= 2 and abs(f1 - f2) <= 1
+    assert abs(s2 - 1.4 * s1) <= 3

@@ -12,10 +12,13 @@
 // HC-SR04 at the rear. ECHO goes to the input-only pins 35 / 39 ("SN" on the board).
 // The sensor is powered from 5 V, so ECHO is 5 V: put a divider on each ECHO wire
 // (ECHO -> 1k -> GPIO, GPIO -> 2k -> GND). The ESP32 is a 3.3 V part.
-#define PIN_TRIG_L 19
-#define PIN_ECHO_L 35
-#define PIN_TRIG_R 23
-#define PIN_ECHO_R 39
+// Left/right are seen from the driver's seat (facing forward). On the car the sensor
+// wired to 19/35 sits on the RIGHT (the wiring diagram calls it "rear-left": it is
+// labelled as seen from behind the car), so 19/35 is right and 23/39 is left.
+#define PIN_TRIG_L 23
+#define PIN_ECHO_L 39
+#define PIN_TRIG_R 19
+#define PIN_ECHO_R 35
 // buzzer + status LED
 #define PIN_BUZZER 4
 #define BUZZER_PASSIVE 0    // 0 = active buzzer (beeps by itself on 3.3 V), 1 = passive (needs a tone)

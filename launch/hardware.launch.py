@@ -3,6 +3,8 @@
   ros2 launch drowsy_car hardware.launch.py                         # ESP32 on USB (/dev/ttyUSB0)
   ros2 launch drowsy_car hardware.launch.py port:=/dev/ttyACM0
   ros2 launch drowsy_car hardware.launch.py transport:=udp          # ESP32 over WiFi (port 8888)
+  ros2 launch drowsy_car hardware.launch.py transport:=udp profile:=room   # slow, sharp, quick stop (small room)
+  ros2 launch drowsy_car hardware.launch.py transport:=udp profile:=fast   # turns and straightens about 2x quicker
 
 Press 's' in the camera window to start driving, space = emergency stop.
 """
@@ -30,10 +32,20 @@ def agent(context):
                  arguments=args + ['-v4'])]
 
 
+def car_nodes(context):
+    """motor_mixer + controller: params.yaml < hardware.yaml < room_test.yaml (profile:=room)."""
+    share = get_package_share_directory(PKG)
+    files = [os.path.join(share, 'config', 'params.yaml'), os.path.join(share, 'config', 'hardware.yaml')]
+    profile = LaunchConfiguration('profile').perform(context)
+    if profile != 'normal':
+        files.append(os.path.join(share, 'config', f'{profile}_test.yaml'))
+    return [Node(package=PKG, executable='motor_mixer', output='screen', parameters=files[1:]),
+            Node(package=PKG, executable='controller', output='screen', parameters=files)]
+
+
 def generate_launch_description():
     share = get_package_share_directory(PKG)
     params = os.path.join(share, 'config', 'params.yaml')
-    hw = os.path.join(share, 'config', 'hardware.yaml')
     robot_description = ParameterValue(
         Command(['xacro ', os.path.join(share, 'urdf', 'kit_car.urdf.xacro'), ' sim:=false']), value_type=str)
     rviz = IfCondition(LaunchConfiguration('rviz'))
@@ -44,9 +56,10 @@ def generate_launch_description():
         DeclareLaunchArgument('udp_port', default_value='8888'),
         DeclareLaunchArgument('rviz', default_value='false'),
         DeclareLaunchArgument('camera_index', default_value='0'),
+        DeclareLaunchArgument('profile', default_value='normal',
+                              description='normal | room (slow, sharp turn) | fast (quick turn): config/<profile>_test.yaml'),
         OpaqueFunction(function=agent),
-        Node(package=PKG, executable='motor_mixer', output='screen', parameters=[hw]),
-        Node(package=PKG, executable='controller', output='screen', parameters=[params, hw]),
+        OpaqueFunction(function=car_nodes),
         Node(package=PKG, executable='alarm', output='screen'),
         Node(package=PKG, executable='detector', output='screen',
              parameters=[params, {'camera_index': LaunchConfiguration('camera_index')}]),

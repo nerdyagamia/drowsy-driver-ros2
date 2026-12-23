@@ -10,7 +10,7 @@
  * Laptop side:  ros2 run micro_ros_agent micro_ros_agent serial --dev /dev/ttyUSB0 -b 115200
  *               ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888      (WiFi build)
  *               (hardware.launch.py starts it for you)
- * Pins: include/config.h (L298N 25/26/27 + 32/14/33, sonar TRIG/ECHO 19/35 + 23/39, buzzer 4)
+ * Pins: include/config.h (L298N 25/26/27 + 32/14/33, sonar TRIG/ECHO left 23/39 right 19/35, buzzer 4)
  * Safety: motors stop if /motors/pwm stops arriving for MOTOR_TIMEOUT_MS or the agent is lost.
  */
 #include <Arduino.h>
@@ -266,6 +266,7 @@ void setup() {
 #if defined(USE_WIFI)
   IPAddress agent(AGENT_IP);
   set_microros_wifi_transports((char *)WIFI_SSID, (char *)WIFI_PASS, agent, AGENT_PORT);
+  WiFi.setSleep(false);   // modem power-save delays every packet by 100+ ms: sonar and motor lag
 #else
   Serial.begin(115200);
   set_microros_serial_transports(Serial);

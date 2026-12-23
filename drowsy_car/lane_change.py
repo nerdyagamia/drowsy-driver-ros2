@@ -28,6 +28,8 @@ class LaneChangeParams:
     cruise_speed: float = 0.25        # m/s
     lane_width: float = 0.50          # m (lateral displacement of the manoeuvre)
     turn_rate: float = 0.6            # rad/s used for the S-curve
+    straighten_gain: float = 1.0      # length of the 2nd (straightening) arc relative to the 1st;
+                                      # >1 if the real car stays crooked after the turn
     free_threshold: float = 0.90      # m along the 45-deg rear beam (~0.64 m sideways) above this => lane free
     signal_time: float = 2.0          # s blinker before moving over
     gap_timeout: float = 12.0         # s waiting for a gap before stopping in lane
@@ -161,7 +163,7 @@ class LaneChangeLogic:
             t = self.t_state
             if t < self._t_arc:
                 self.w = sgn * p.turn_rate
-            elif t < 2.0 * self._t_arc:
+            elif t < (1.0 + max(p.straighten_gain, 0.0)) * self._t_arc:
                 self.w = -sgn * p.turn_rate
             else:
                 self.w = 0.0
